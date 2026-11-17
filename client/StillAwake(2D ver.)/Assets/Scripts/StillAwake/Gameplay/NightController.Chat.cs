@@ -321,7 +321,7 @@ namespace StillAwake
             light_on = Room.LightOn,
             curtains_closed = Room.CurtainsClosed,
             door_locked = Room.DoorLocked,
-            hidden = Room.Hidden == HideSpot.Wardrobe ? "wardrobe" : Room.Hidden == HideSpot.UnderBed ? "under_bed" : "none",
+            hidden = Room.Hidden == HideSpot.Wardrobe ? "wardrobe" : Room.Hidden == HideSpot.UnderBed ? "under_bed" : Room.Hidden == HideSpot.BehindCurtains ? "behind_curtains" : "none",
             visits = Stalker.Visits,
             phone_sound = ctx.Phone.SoundOn,
             items = new System.Collections.Generic.List<string>(ctx.Inventory.Items).ToArray(),

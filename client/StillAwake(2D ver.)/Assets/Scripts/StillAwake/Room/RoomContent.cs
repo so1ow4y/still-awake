@@ -17,6 +17,7 @@ namespace StillAwake
         None,
         Wardrobe,
         UnderBed,
+        BehindCurtains,
     }
 
     public enum HotspotShape
@@ -83,9 +84,9 @@ namespace StillAwake
     }
 
     /// <summary>
-    /// Разметка комнаты: кадры, области взаимодействия и точки сталкера. Координаты совпадают с тем,
-    /// что нарисовано на заглушках в Assets/Art/Resources/Rooms. Художник поменял кадр — поправь цифры
-    /// здесь; F1 в игре подсвечивает все области.
+    /// Разметка комнаты: кадры, области взаимодействия и точки сталкера. Координаты — по рисункам в
+    /// Assets/Art/Resources/Rooms (окно и дверь — арт художника, кровать и шкаф — пока схемы-заглушки).
+    /// Художник поменял кадр — поправь цифры здесь; F1 в игре подсвечивает все области.
     /// </summary>
     public static class RoomContent
     {
@@ -102,6 +103,7 @@ namespace StillAwake
         public const string Door = "door";
         public const string Peephole = "peephole";
         public const string Hanger = "hanger";
+        public const string Picture = "picture";
 
         public const string Bed = "bed";
         public const string Pillow = "pillow";
@@ -115,7 +117,7 @@ namespace StillAwake
         public const string WardrobeShelf = "wardrobe_shelf";
 
         /// <summary>Что закрывают задёрнутые шторы в кадре окна.</summary>
-        public static readonly PxRect CurtainsClosedArea = new PxRect(960, 220, 1080, 860);
+        public static readonly PxRect CurtainsClosedArea = new PxRect(690, 330, 1470, 1040);
 
         public static readonly ViewDef[] Views =
         {
@@ -131,12 +133,12 @@ namespace StillAwake
                 Left = ViewId.Door, Right = ViewId.Wardrobe,
                 Hotspots = new[]
                 {
-                    HotspotDef.Box(WindowGlass, "Окно", 1000, 250, 1000, 800, 1, "Большое окно на улицу. Внизу — тротуар и фонарь."),
-                    HotspotDef.Box(CurtainLeft, "Штора", 880, 200, 260, 1000, 2, "Плотные тёмные шторы."),
-                    HotspotDef.Box(CurtainRight, "Штора", 1860, 200, 260, 1000, 2, "Плотные тёмные шторы."),
-                    HotspotDef.Box(WindowTable, "Стол у окна", 1000, 1200, 1000, 380, 1, "Лёгкий стол. Передвинуть можно, но будет шумно."),
-                    HotspotDef.Round(Mug, "Кружка", 1250, 1300, 70, 3, "Остывший чай. Ты так и не допила его."),
-                    HotspotDef.Box(Chair, "Стул", 2080, 1050, 320, 650, 1, "Обычный стул. На спинке висит кофта."),
+                    HotspotDef.Box(WindowGlass, "Окно", 960, 450, 780, 640, 1, "Большое окно на улицу. Внизу — тротуар и фонарь."),
+                    HotspotDef.Box(CurtainLeft, "Штора", 700, 370, 460, 960, 2, "Плотные бирюзовые шторы."),
+                    HotspotDef.Box(CurtainRight, "Штора", 1630, 360, 520, 1000, 2, "Плотные бирюзовые шторы."),
+                    HotspotDef.Box(WindowTable, "Столик у окна", 1120, 1150, 500, 430, 1, "Круглый столик. Передвинуть можно, но будет шумно."),
+                    HotspotDef.Box(Chair, "Кресло", 110, 905, 730, 835, 1, "Мягкое зелёное кресло."),
+                    HotspotDef.Box(Fridge, "Холодильник", 2460, 410, 330, 1350, 1, "Холодильник. Тихо гудит."),
                     HotspotDef.Turn("turn_left", "← К двери", 0, 300, 200, 1400, ViewId.Door),
                     HotspotDef.Turn("turn_right", "К шкафу →", 2800, 300, 200, 1400, ViewId.Wardrobe),
                 },
@@ -147,12 +149,13 @@ namespace StillAwake
                 Left = ViewId.UnderBed, Right = ViewId.Window,
                 Hotspots = new[]
                 {
-                    HotspotDef.Box(Desk, "Компьютерный стол", 250, 1200, 750, 500, 1, "Провода, зарядки, учебники."),
-                    HotspotDef.Box(Laptop, "Ноутбук", 380, 950, 450, 280, 2, "Ноутбук. Можно почитать новости."),
-                    HotspotDef.Box(LightSwitch, "Выключатель", 1050, 800, 130, 200, 2, "Выключатель основного света."),
-                    HotspotDef.Box(Door, "Дверь", 1250, 250, 700, 1450, 1, "Дверь в коридор. Замок запирается ключом изнутри."),
-                    HotspotDef.Round(Peephole, "Глазок", 1600, 800, 45, 3, "Дверной глазок."),
-                    HotspotDef.Box(Hanger, "Вешалка", 2150, 250, 450, 950, 1, "Куртки и сумка."),
+                    HotspotDef.Box(Desk, "Компьютерный стол", 360, 1320, 590, 495, 1, "Провода, зарядки, учебники."),
+                    HotspotDef.Box(Laptop, "Компьютер", 640, 1160, 200, 245, 2, "Компьютер. Можно почитать новости."),
+                    HotspotDef.Box(Door, "Дверь", 1095, 580, 655, 1055, 1, "Дверь в коридор. Замок запирается ключом изнутри."),
+                    HotspotDef.Round(Peephole, "Глазок", 1430, 840, 75, 3, "Дверной глазок."),
+                    HotspotDef.Box(LightSwitch, "Торшер", 1820, 840, 275, 960, 2, "Торшер с красным абажуром — им включается свет."),
+                    HotspotDef.Box(Picture, "Картина", 2340, 735, 390, 460, 1, "Картина с кричащим лицом. Раньше она не казалась страшной."),
+                    HotspotDef.Box(Hanger, "Кресло", 2340, 1200, 460, 600, 1, "Мягкое кресло. На нём брошена куртка."),
                     HotspotDef.Turn("turn_left", "← К кровати", 0, 300, 200, 1400, ViewId.UnderBed),
                     HotspotDef.Turn("turn_right", "К окну →", 2800, 300, 200, 1400, ViewId.Window),
                 },
@@ -194,10 +197,10 @@ namespace StillAwake
         /// </summary>
         static readonly Dictionary<(StalkerNode, ViewId), StalkerSpot[]> Spots = new Dictionary<(StalkerNode, ViewId), StalkerSpot[]>
         {
-            { (StalkerNode.Street, ViewId.Window), new[] { Spot(1250, 620, 80, 80), Spot(1650, 600, 90, 90) } },
-            { (StalkerNode.Window, ViewId.Window), new[] { Spot(1250, 380, 320, 320), Spot(1450, 400, 300, 300) } },
+            { (StalkerNode.Street, ViewId.Window), new[] { Spot(1130, 700, 80, 80), Spot(1500, 690, 90, 90) } },
+            { (StalkerNode.Window, ViewId.Window), new[] { Spot(1050, 520, 320, 320), Spot(1380, 540, 300, 300) } },
             // За закрытой дверью — полупрозрачный силуэт.
-            { (StalkerNode.Door, ViewId.Door), new[] { Spot(1450, 650, 300, 300, 0.35f) } },
+            { (StalkerNode.Door, ViewId.Door), new[] { Spot(1265, 760, 330, 330, 0.35f) } },
             { (StalkerNode.Room, ViewId.Window), new[] { Spot(500, 800, 450, 450), Spot(1900, 850, 450, 450) } },
             { (StalkerNode.Room, ViewId.Door), new[] { Spot(700, 800, 450, 450), Spot(1500, 850, 450, 450) } },
             { (StalkerNode.Room, ViewId.Wardrobe), new[] { Spot(1100, 800, 380, 380), Spot(1550, 850, 380, 380) } },

@@ -123,6 +123,9 @@ namespace StillAwake
 
         public void SetTyping(bool typing)
         {
+            // Пока незнакомец ни разу не написал, переписки с ним у неё нет — и «печатает…» видеть неоткуда.
+            // Первое сообщение просто приходит, дальше индикатор работает как обычно.
+            if (Stalker.Messages.Count == 0) typing = false;
             if (Stalker.Typing == typing) return;
             Stalker.Typing = typing;
             Changed?.Invoke();

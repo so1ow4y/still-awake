@@ -96,7 +96,7 @@ ScriptedImporter:
     DrawType: 1
     ExportType: 0
     subLayerSaves:
-    - LayerId: '{95716053-0f2e-46e1-aed3-cb4905550065}'
+    - LayerId: '{7b7f5b58-3bf8-465a-91fe-6a0ee1d61105}'
       SourceType: 0
       UseAsTransparentMask: 0
   - Id: ccb37351-1cda-4b00-86f4-80e3ffd111f5
@@ -152,7 +152,7 @@ ScriptedImporter:
     DrawType: 1
     ExportType: 0
     subLayerSaves:
-    - LayerId: '{10216a68-b213-4f8b-80ee-80f183ae1f53}'
+    - LayerId: '{3a7a0496-8cef-4be8-b975-67bdd6a160bd}'
       SourceType: 0
       UseAsTransparentMask: 0
   - Id: 59504f18-1a54-491b-9ad9-859934378be1
@@ -160,7 +160,7 @@ ScriptedImporter:
     DrawType: 1
     ExportType: 0
     subLayerSaves:
-    - LayerId: '{63e9b22d-a516-4dec-b641-cbb57ac81bb4}'
+    - LayerId: '{c5038edb-1d12-4fa7-82bb-b99358560620}'
       SourceType: 0
       UseAsTransparentMask: 0
   - Id: 59c8acc5-007d-4bfb-9fc1-5165ac57ac3c

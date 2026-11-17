@@ -59,3 +59,10 @@ crashlytics-build.properties
 # Резервные копии Krita
 *.kra~
 *.kra-autosave.kra
+
+# Локальная модель: llama.cpp (exe и dll) и веса *.gguf — сотни мегабайт и гигабайты, в git не идут.
+# В репозитории только инструкция, что и куда положить: Assets/StreamingAssets/LocalAI/README.md.
+# Правило стоит после «!*.meta» выше, поэтому .meta этих файлов тоже не коммитятся.
+/[Aa]ssets/[Ss]treaming[Aa]ssets/LocalAI/*
+!/[Aa]ssets/[Ss]treaming[Aa]ssets/LocalAI/README.md
+!/[Aa]ssets/[Ss]treaming[Aa]ssets/LocalAI/README.md.meta

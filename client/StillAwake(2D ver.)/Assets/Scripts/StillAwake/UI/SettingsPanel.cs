@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
@@ -8,7 +9,8 @@ namespace StillAwake
 {
     /// <summary>
     /// Настройки: управление (переназначение клавиш и кнопок мыши), ИИ (нейросеть или заготовленные реплики,
-    /// адрес сервера, проверка модели) и аккаунт (смена пароля, выход, ссылка на свои ночи в панели).
+    /// адрес сервера, проверка модели), локальная модель (файлы, загрузка, пробное сообщение) и аккаунт
+    /// (смена пароля, выход, ссылка на свои ночи в панели).
     /// Открывается из главного меню и из паузы. Esc обрабатывает владелец через Back().
     /// </summary>
     public sealed class SettingsPanel : MonoBehaviour
@@ -17,6 +19,7 @@ namespace StillAwake
         {
             Controls,
             Ai,
+            Local,
             Account,
         }
 
@@ -40,9 +43,13 @@ namespace StillAwake
         Text serverStatus, accountTitle, accountStatus, accountFile;
         InputField newPassword, repeatPassword;
         bool accountBusy;
-        InputField serverInput;
+        InputField serverInput, testInput;
         UnityEngine.UI.Toggle aiToggle;
-        bool checking;
+        /// <summary>Строки статуса, по которым идёт проверка: вкладки сервера и локальной модели не мешают друг другу.</summary>
+        readonly HashSet<Text> checking = new HashSet<Text>();
+        Text localFiles, localStatus;
+        InputField localInput;
+        float nextLocalRefresh;
 
         public static SettingsPanel Create(Transform parent)
         {
@@ -59,6 +66,7 @@ namespace StillAwake
             RectTransform tabs = Ui.Size(Ui.Row("Tabs", column, 10f), 58f);
             panel.AddTab(tabs, Tab.Controls, "Управление");
             panel.AddTab(tabs, Tab.Ai, "ИИ и сервер");
+            panel.AddTab(tabs, Tab.Local, "Локальная модель");
             panel.AddTab(tabs, Tab.Account, "Аккаунт");
 
             RectTransform body = Ui.Node("Body", column);
@@ -68,6 +76,7 @@ namespace StillAwake
 
             panel.pages[Tab.Controls] = panel.BuildControls(body);
             panel.pages[Tab.Ai] = panel.BuildAi(body);
+            panel.pages[Tab.Local] = panel.BuildLocal(body);
             panel.pages[Tab.Account] = panel.BuildAccount(body);
 
             RectTransform footer = Ui.Size(Ui.Row("Footer", column, 12f), 60f);
@@ -114,6 +123,8 @@ namespace StillAwake
 
         void Update()
         {
+            // Модель грузится до пары минут — статус на вкладке обновляется сам.
+            if (pages[Tab.Local].gameObject.activeSelf && Time.unscaledTime >= nextLocalRefresh) RefreshLocal();
             if (!capturing.HasValue || Time.frameCount == captureFrame) return;
             Key key = KeyBindings.PressedThisFrame();
             if (key == Key.None || key == Key.Escape) return;   // Esc — отмена, её обрабатывает Back()
@@ -127,7 +138,7 @@ namespace StillAwake
 
         void AddTab(RectTransform row, Tab tab, string title)
         {
-            Button button = Ui.Size(Ui.Button(title, row, title, () => Show(tab), 24, TabColor), 58f, 240f);
+            Button button = Ui.Size(Ui.Button(title, row, title, () => Show(tab), 22, TabColor), 58f, 232f);
             tabButtons[tab] = button;
         }
 
@@ -144,6 +155,7 @@ namespace StillAwake
             }
             if (tab == Tab.Controls) RefreshKeys();
             if (tab == Tab.Ai) OpenAi();
+            if (tab == Tab.Local) RefreshLocal();
             if (tab == Tab.Account) OpenAccount_();
         }
 
@@ -211,7 +223,7 @@ namespace StillAwake
                 value => BackendClient.AiEnabled = value), 44f);
             Ui.Size(Ui.Text("AI note", page,
                 "Выключено — заготовленные реплики и подсказки, запросов к модели нет. Модель работает на сервере игры " +
-                "(LM Studio или другой провайдер в его настройках); входить никуда не нужно — игра подключается сама.",
+                "(LM Studio или другой провайдер в его настройках); сервер недоступен — игра берёт локальную модель.",
                 20, Ui.Muted, TextAnchor.UpperLeft), 76f);
 
             Ui.Size(Ui.Text("Server title", page, "Адрес сервера", 24, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold), 34f);
@@ -224,7 +236,11 @@ namespace StillAwake
 
             RectTransform model = Ui.Size(Ui.Row("Model buttons", page, 12f), 56f);
             Ui.Size(Ui.Button("Model", model, "Проверить модель", CheckModel, 22), 56f, 300f);
-            Ui.Size(Ui.Button("Test", model, "Пробное сообщение", TestModel, 22), 56f, 300f);
+
+            RectTransform test = Ui.Size(Ui.Row("Test row", page, 12f), 56f);
+            testInput = Ui.Size(Ui.Input("Test message", test, "пробное сообщение (пусто — он напишет первым)", 22), 56f, 660f);
+            testInput.characterLimit = 500;
+            Ui.Size(Ui.Button("Test", test, "Отправить", TestModel, 22), 56f, 220f);
 
             serverStatus = Ui.Size(Ui.Text("Status", page, "", 22, Ui.Muted, TextAnchor.UpperLeft), 110f);
             return page;
@@ -248,19 +264,20 @@ namespace StillAwake
         void TestModel()
         {
             SaveServerQuietly();
-            Check("Жду сообщение от модели — локальная модель может думать до минуты…", done => BackendClient.Instance.TestChat(done));
+            Check("Жду сообщение от модели — на сервере она может думать до минуты…", done => BackendClient.Instance.TestChat(testInput.text, done));
         }
 
-        void Check(string waiting, Action<Action<bool, string>> run)
+        void Check(string waiting, Action<Action<bool, string>> run) => Check(serverStatus, waiting, run);
+
+        void Check(Text status, string waiting, Action<Action<bool, string>> run)
         {
-            if (checking) return;
-            checking = true;
-            SetServerStatus(waiting, Ui.Muted);
+            if (!checking.Add(status)) return;
+            SetStatus(status, waiting, Ui.Muted);
             run((ok, message) =>
             {
                 if (this == null) return;
-                checking = false;
-                SetServerStatus(string.IsNullOrEmpty(message) ? (ok ? "Готово" : "Не получилось") : message, ok ? Ui.OkColor : Ui.ErrorColor);
+                checking.Remove(status);
+                SetStatus(status, string.IsNullOrEmpty(message) ? (ok ? "Готово" : "Не получилось") : message, ok ? Ui.OkColor : Ui.ErrorColor);
             });
         }
 
@@ -278,6 +295,69 @@ namespace StillAwake
             // Вход выдан другим сервером — там он не действует; игра войдёт заново сама.
             if (before != BackendClient.ServerUrl) BackendClient.Forget();
         }
+
+        // ------------------------------------------------------------------ локальная модель
+
+        RectTransform BuildLocal(RectTransform body)
+        {
+            RectTransform page = Ui.Stretch(Ui.Column("Local", body, 14f));
+            Ui.Size(Ui.Text("Local note", page,
+                "Запасная модель на этом компьютере. Когда сервер недоступен, игра сама запускает рядом llama-server " +
+                "и пишет ему напрямую — без интернета и аккаунта. Здесь её можно загрузить заранее и проверить.",
+                20, Ui.Muted, TextAnchor.UpperLeft), 76f);
+            localFiles = Ui.Size(Ui.Text("Files", page, "", 19, Color.white, TextAnchor.UpperLeft), 132f);
+
+            RectTransform buttons = Ui.Size(Ui.Row("Local buttons", page, 12f), 56f);
+            Ui.Size(Ui.Button("Load", buttons, "Загрузить модель", LoadLocal, 22), 56f, 300f);
+            Ui.Size(Ui.Button("Folder", buttons, "Открыть папку", () => Application.OpenURL(new Uri(LocalLlm.Folder).AbsoluteUri), 22), 56f, 300f);
+
+            Ui.Size(Ui.Text("Test title", page, "Пробное сообщение", 24, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold), 34f);
+            RectTransform test = Ui.Size(Ui.Row("Local test", page, 12f), 56f);
+            localInput = Ui.Size(Ui.Input("Local message", test, "что написать ему (пусто — он напишет первым)", 22), 56f, 660f);
+            localInput.characterLimit = 500;
+            Ui.Size(Ui.Button("Send", test, "Отправить", TestLocal, 22, Ui.PrimaryButton), 56f, 220f);
+
+            localStatus = Ui.Size(Ui.Text("Local status", page, "", 22, Ui.Muted, TextAnchor.UpperLeft), 120f);
+            return page;
+        }
+
+        void RefreshLocal()
+        {
+            nextLocalRefresh = Time.unscaledTime + 0.5f;
+            string server = LocalLlm.ServerPath;
+            string model = LocalLlm.ModelPath;
+            string state;
+            switch (LocalLlm.State)
+            {
+                case LocalLlm.Phase.Missing: state = "<color=#e07a7a>нет файлов — игра без сервера пишет заготовленные реплики</color>"; break;
+                case LocalLlm.Phase.Loading: state = "<color=#d8c27a>загружается… (до пары минут)</color>"; break;
+                case LocalLlm.Phase.Ready: state = "<color=#7ad08a>готова</color> — llama-server на 127.0.0.1:" + LocalLlm.Port; break;
+                case LocalLlm.Phase.Failed: state = "<color=#e07a7a>не запустилась</color> — подробности в логе игры, можно попробовать ещё раз"; break;
+                default: state = "не запущена — загрузится при первом сообщении без сервера или по кнопке"; break;
+            }
+            localFiles.text =
+                "Сервер: " + (server != null ? Path.GetFileName(server) : "<color=#e07a7a>llama-server не найден</color>") + "\n" +
+                "Модель: " + (model != null ? Path.GetFileName(model) + " (" + (new FileInfo(model).Length / 1073741824.0).ToString("0.0") + " ГБ)"
+                    : "<color=#e07a7a>нет *.gguf</color>") + "\n" +
+                "Состояние: " + state + "\n" +
+                "<size=16>Папка: " + LocalLlm.Folder + "</size>";
+        }
+
+        void LoadLocal()
+        {
+            if (!LocalLlm.Available)
+            {
+                SetStatus(localStatus, "Сначала положи llama-server и модель *.gguf в папку выше.", Ui.ErrorColor);
+                return;
+            }
+            LocalLlm.Instance.Load();
+            RefreshLocal();
+            SetStatus(localStatus, LocalLlm.Ready ? "Модель уже готова." : "Загружаю модель…", Ui.Muted);
+        }
+
+        void TestLocal() =>
+            Check(localStatus, LocalLlm.Ready ? "Жду ответ локальной модели…" : "Загружаю модель и жду ответ — первый раз это до пары минут…",
+                done => LocalLlm.Instance.Test(localInput.text, done));
 
         // ------------------------------------------------------------------ аккаунт
 
@@ -353,10 +433,12 @@ namespace StillAwake
             accountStatus.color = color;
         }
 
-        void SetServerStatus(string text, Color color)
+        void SetServerStatus(string text, Color color) => SetStatus(serverStatus, text, color);
+
+        static void SetStatus(Text status, string text, Color color)
         {
-            serverStatus.text = text;
-            serverStatus.color = color;
+            status.text = text;
+            status.color = color;
         }
     }
 }

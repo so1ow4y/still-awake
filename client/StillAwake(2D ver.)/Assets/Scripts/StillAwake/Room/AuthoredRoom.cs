@@ -4,48 +4,91 @@ using UnityEngine;
 namespace StillAwake
 {
     // Adapts the editable room objects to the night simulation. No legacy controllers run here.
+    /// <summary>
+    /// Нарисованная комната из сцены. Кликабельны объекты, у которых в сцене есть коллайдер; сам коллайдер
+    /// только помечает объект. Область клика — прямоугольник из таблицы Areas, снятый с рисунка художника
+    /// (Art/Sources/Rooms/overview.kra), подсветка — пересечение прямоугольника с рисунком объекта.
+    /// </summary>
     public sealed class AuthoredRoom
     {
-        /// <summary>Контур меньше этой доли от самого большого контура объекта — случайный мазок, а не часть объекта.</summary>
-        const float SpeckShare = 0.02f;
+        /// <summary>Запас вокруг рисунка, в пикселях рисунка: чтобы по предмету было легко попасть.</summary>
+        const float Pad = 16f;
+
+        /// <summary>
+        /// Прямоугольники объектов в пикселях общего вида комнаты (3508×2480, отсчёт от левого верхнего угла,
+        /// как в Krita): левый, верхний, правый, нижний край. Художник перерисовал объект — поправь цифры
+        /// (F1 в игре показывает прямоугольники). Объекта нет в таблице — берутся границы его коллайдера.
+        /// </summary>
+        static readonly Dictionary<string, Vector4> Areas = new Dictionary<string, Vector4>
+        {
+            ["Окно"] = new Vector4(1358, 768, 2012, 1263),
+            ["Дверь"] = new Vector4(591, 656, 957, 1807),
+            ["Кровать"] = new Vector4(974, 1648, 2492, 2479),
+            ["Шкаф"] = new Vector4(2716, 944, 3483, 2447),
+            ["Стол у окна"] = new Vector4(1550, 1152, 1772, 1359),
+            ["Компьютерный стол"] = new Vector4(191, 1632, 925, 2255),
+            ["Компьютер"] = new Vector4(383, 1552, 750, 1887),     // монитор, клавиатура и мышь
+            ["Тумба"] = new Vector4(2285, 1216, 2795, 1711),
+            ["Книга"] = new Vector4(2525, 1312, 2604, 1375),
+            ["Ваза"] = new Vector4(2605, 1264, 2699, 1423),        // левый край — до книги, она лежит под вазой
+            ["Торшер"] = new Vector4(942, 912, 1133, 1535),        // с подставкой
+            ["Люстра"] = new Vector4(1690, 330, 1900, 640),        // только лампа: она нарисована на слое потолка
+            ["Зеркало"] = new Vector4(2509, 912, 2747, 1231),
+            ["Холодильник"] = new Vector4(2141, 816, 2476, 1439),
+            ["Кресло"] = new Vector4(1086, 1040, 1421, 1423),
+            ["Картина"] = new Vector4(974, 784, 1197, 1055),
+            ["Ковер"] = new Vector4(1182, 1200, 2204, 1519),
+        };
+
+        sealed class RoomObject
+        {
+            public Collider2D Collider;
+            public SpriteRenderer Art;
+            public Rect Rect;
+        }
 
         readonly Transform root;
-        readonly Dictionary<string, Collider2D> objects = new Dictionary<string, Collider2D>();
+        readonly Dictionary<string, RoomObject> objects = new Dictionary<string, RoomObject>();
         readonly Dictionary<SpriteRenderer, Color> colors = new Dictionary<SpriteRenderer, Color>();
+        readonly Dictionary<SpriteRenderer, int> orders = new Dictionary<SpriteRenderer, int>();
         public Rect WindowRect { get; private set; }
 
         public AuthoredRoom(Transform roomRoot)
         {
             root = roomRoot;
             foreach (var renderer in root.GetComponentsInChildren<SpriteRenderer>())
-                colors[renderer] = renderer.color;
-            foreach (var collider in root.GetComponentsInChildren<Collider2D>())
             {
-                if (collider is PolygonCollider2D polygon) RemoveSpecks(polygon);
-                objects[collider.name] = collider;
+                colors[renderer] = renderer.color;
+                // Порядки предметов в сцене идут подряд (0, 1, 2…). Удваиваем их, чтобы между соседними
+                // порядками оставалось место для подсветки: она встаёт сразу над своим предметом
+                // и под всем, что нарисовано поверх него. В сцене ничего не меняется, только в игре.
+                orders[renderer] = renderer.sortingOrder;
+                renderer.sortingOrder *= 2;
             }
             Physics2D.SyncTransforms();
+            foreach (var collider in root.GetComponentsInChildren<Collider2D>())
+            {
+                var art = collider.GetComponent<SpriteRenderer>();
+                Rect rect = art != null && art.sprite != null && Areas.TryGetValue(collider.name, out Vector4 px)
+                    ? ToWorld(art, px)
+                    : new Rect(collider.bounds.min, collider.bounds.size);
+                objects[collider.name] = new RoomObject { Collider = collider, Art = art, Rect = rect };
+            }
             WindowRect = BoundsOf("Окно");
         }
 
         /// <summary>
-        /// Коллайдеры собраны по альфе спрайтов и цепляют случайные мазки далеко от объекта: такой объект
-        /// перехватывал клики и подсвечивался рамкой «не там». Крошечные контуры убираем (только в игре, сцена не меняется).
+        /// Прямоугольник в пикселях рисунка — в мир через спрайт объекта: слои во весь холст, поэтому пиксели
+        /// общие для всех, а сдвиг объекта в сцене (дверь, торшер, картина) учитывается его transform.
         /// </summary>
-        static void RemoveSpecks(PolygonCollider2D polygon)
+        static Rect ToWorld(SpriteRenderer art, Vector4 px)
         {
-            var paths = new List<Vector2[]>();
-            float largest = 0f;
-            for (int i = 0; i < polygon.pathCount; i++)
-            {
-                Vector2[] path = polygon.GetPath(i);
-                paths.Add(path);
-                largest = Mathf.Max(largest, Hotspot.PathArea(path));
-            }
-            List<Vector2[]> kept = paths.FindAll(path => Hotspot.PathArea(path) >= largest * SpeckShare);
-            if (kept.Count == paths.Count) return;
-            polygon.pathCount = kept.Count;
-            for (int i = 0; i < kept.Count; i++) polygon.SetPath(i, kept[i]);
+            Sprite sprite = art.sprite;
+            float ppu = sprite.pixelsPerUnit, height = sprite.rect.height;
+            Vector2 pivot = sprite.pivot;
+            Vector2 a = art.transform.TransformPoint(new Vector2(px.x - Pad - pivot.x, height - (px.w + Pad) - pivot.y) / ppu);
+            Vector2 b = art.transform.TransformPoint(new Vector2(px.z + Pad - pivot.x, height - (px.y - Pad) - pivot.y) / ppu);
+            return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
         }
 
         public void BuildHotspots(List<Hotspot> output, Transform parent)
@@ -60,7 +103,10 @@ namespace StillAwake
                 var defn = HotspotDef.Box(id, pair.Key, 0, 0, 1, 1,
                     pair.Key == "Кровать" ? 0 : 2,
                     pair.Key == "Книга" ? "Книга на тумбе. Между страницами что-то лежит." : template != null ? template.Description : "Знакомый предмет в твоей комнате.");
-                output.Add(Hotspot.CreateFromCollider(defn, pair.Value, pair.Value.GetComponent<SpriteRenderer>(), parent));
+                RoomObject item = pair.Value;
+                output.Add(item.Art != null && item.Art.sprite != null
+                    ? Hotspot.CreateFromArt(defn, item.Rect, item.Art, parent)
+                    : Hotspot.CreateBox(defn, item.Rect, parent));
             }
         }
 
@@ -87,9 +133,7 @@ namespace StillAwake
 
         Rect BoundsOf(string name)
         {
-            if (!objects.TryGetValue(name, out var collider)) return new Rect(-1, -1, 2, 2);
-            Bounds b = collider.bounds;
-            return new Rect(b.min.x, b.min.y, b.size.x, b.size.y);
+            return objects.TryGetValue(name, out var item) ? item.Rect : new Rect(-1, -1, 2, 2);
         }
 
         /// <summary>Свет комнаты; brightness &lt; 1 — мигание лампы.</summary>
@@ -111,6 +155,8 @@ namespace StillAwake
         {
             foreach (var pair in colors)
                 if (pair.Key != null) pair.Key.color = pair.Value;
+            foreach (var pair in orders)
+                if (pair.Key != null) pair.Key.sortingOrder = pair.Value;
         }
 
         public StalkerSpot[] StalkerSpots(StalkerNode node)

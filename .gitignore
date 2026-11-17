@@ -18,3 +18,17 @@ $RECYCLE.BIN/
 .env.*
 !.env.example
 secrets/
+
+# Логи: сервер в DEV_MODE пишет в лог пароль супер-админа
+*.log
+logs/
+
+# Остатки слияний и патчей
+*.orig
+*.rej
+*.bak
+
+# Веса нейросетей — гигабайты, их скачивают отдельно (см. client/.../StreamingAssets/LocalAI/README.md)
+*.gguf
+*.safetensors
+*.onnx

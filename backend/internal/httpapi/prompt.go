@@ -157,7 +157,7 @@ func renderSituation(st gameState) string {
 			}
 		}
 	case "room":
-		if st.Hidden == "wardrobe" || st.Hidden == "under_bed" {
+		if st.Hidden == "wardrobe" || st.Hidden == "under_bed" || st.Hidden == "behind_curtains" {
 			add("её не видно, но она где-то здесь, совсем близко")
 		} else {
 			add("она прямо перед тобой")

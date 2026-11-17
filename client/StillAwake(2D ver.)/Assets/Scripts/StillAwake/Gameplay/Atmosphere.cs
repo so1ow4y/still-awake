@@ -54,8 +54,8 @@ namespace StillAwake
             if (!stalker.Active && !stalker.FinalAssault) return 0f;
             float t = stalker.Node switch
             {
-                StalkerNode.Street => 0.15f,
-                StalkerNode.Window => 0.35f,
+                StalkerNode.Street => 0.08f,   // далеко: экран почти спокойный, сердце не слышно
+                StalkerNode.Window => 0.25f,
                 StalkerNode.Door => 0.65f,
                 StalkerNode.Room => 1f,
                 _ => 0.05f,

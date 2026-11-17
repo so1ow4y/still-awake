@@ -11,8 +11,12 @@ namespace StillAwake
     {
         const int SampleRate = 44100;
 
-        static AudioSource source, ambient, ringback, heart, breath;
+        static AudioSource source, ambient, ringback, heart, breath, stalkerSteps;
+        /// <summary>Огибающая звука сердца: 100 значений на секунду клипа, 0–1.</summary>
+        static float[] heartEnvelope;
+        const int EnvelopeRate = 100;
         static readonly Dictionary<string, AudioClip> clips = new Dictionary<string, AudioClip>();
+        static readonly HashSet<string> missingWarned = new HashSet<string>();
 
         public static void Init(AudioSource audioSource)
         {
@@ -29,6 +33,9 @@ namespace StillAwake
             breath = audioSource.gameObject.AddComponent<AudioSource>();
             breath.loop = true;
             breath.volume = 0f;
+            stalkerSteps = audioSource.gameObject.AddComponent<AudioSource>();
+            stalkerSteps.loop = true;
+            stalkerSteps.volume = 0.9f;
         }
 
         /// <summary>
@@ -41,6 +48,7 @@ namespace StillAwake
             if (heart.clip == null)
             {
                 heart.clip = Get("heartbeat", Heartbeat);
+                heartEnvelope = Envelope(heart.clip);
                 breath.clip = Get("breath", Breathing);
             }
             float volume = Mathf.Clamp01((tension - 0.08f) * 1.4f) * 0.9f;
@@ -55,10 +63,142 @@ namespace StillAwake
             else if (breath.volume <= 0f && breath.isPlaying) breath.Stop();
         }
 
+        /// <summary>
+        /// Сила удара сердца прямо сейчас (0–1) — по самому звуку, поэтому экран вздрагивает ровно с ним.
+        /// -1 — сердце сейчас не слышно.
+        /// </summary>
+        public static float HeartPulse
+        {
+            get
+            {
+                if (heart == null || !heart.isPlaying || heart.volume <= 0f || heartEnvelope == null || heartEnvelope.Length == 0) return -1f;
+                int i = (int)(heart.time * EnvelopeRate);
+                return heartEnvelope[Mathf.Clamp(i, 0, heartEnvelope.Length - 1)];
+            }
+        }
+
+        /// <summary>Громкость клипа по кусочкам 10 мс: резкий подъём на ударе и плавный спад.</summary>
+        static float[] Envelope(AudioClip clip)
+        {
+            if (clip == null || clip.samples == 0) return null;
+            var data = new float[clip.samples * clip.channels];
+            if (!clip.GetData(data, 0)) return null;
+            int block = Mathf.Max(1, clip.frequency / EnvelopeRate) * clip.channels;
+            var envelope = new float[(data.Length + block - 1) / block];
+            float peak = 0f;
+            for (int b = 0; b < envelope.Length; b++)
+            {
+                float max = 0f;
+                for (int i = b * block; i < Mathf.Min(data.Length, (b + 1) * block); i++) max = Mathf.Max(max, Mathf.Abs(data[i]));
+                envelope[b] = max;
+                peak = Mathf.Max(peak, max);
+            }
+            float hold = 0f;
+            for (int b = 0; b < envelope.Length; b++)
+            {
+                hold = Mathf.Max(envelope[b], hold * 0.82f);
+                envelope[b] = peak > 0f ? hold / peak : 0f;
+            }
+            return envelope;
+        }
+
         public static void Notification() => Play(Get("notification", () => Tones(new[] { 880f, 1320f }, 0.09f, 0.35f)));
 
         /// <summary>Телефон жужжит на вибрации: два коротких импульса.</summary>
         public static void Vibrate() => Play(Get("vibrate", Vibration), 0.8f);
+
+        // --- Настоящие звуки: файлы в Assets/Audio/Resources (имя без расширения). Нет файла — играет заглушка. ---
+
+        /// <summary>Шторы: шорох ткани. Вызывается и когда задёргивают, и когда раздвигают.</summary>
+        public static void CurtainRustle() => PlayFile("curtain_rustle", 0.8f, Turn);
+
+        /// <summary>Замок двери: поворот ключа.</summary>
+        public static void DoorLock() => PlayFile("door_lock", 0.9f, Switch);
+
+        /// <summary>Фонарик: щелчок кнопки.</summary>
+        public static void Flashlight() => PlayFile("flashlight", 0.8f, Switch);
+
+        /// <summary>Разбитое зеркало или стекло.</summary>
+        public static void MirrorBreak() => PlayFile("mirror_break", 1f, Knock);
+
+        /// <summary>Кровать: залезть под неё или вылезти.</summary>
+        public static void BedHide() => PlayFile("bed", 0.8f, Turn);
+
+        /// <summary>Шкаф: открыть дверцу и спрятаться или выйти.</summary>
+        public static void WardrobeHide() => PlayFile("wardrobe_open_shelter-", 0.9f, Turn);
+
+        /// <summary>Выключатель света в комнате.</summary>
+        public static void LightSwitch() => PlayFile("light", 0.9f, Switch);
+
+        /// <summary>Книга: перелистнули страницы.</summary>
+        public static void Book() => PlayFile("book", 0.9f, Pickup);
+
+        /// <summary>Шаги Неизвестного по комнате: запись зациклена и идёт, пока он в комнате.</summary>
+        public static void StartStalkerSteps()
+        {
+            if (stalkerSteps == null) return;
+            AudioClip clip = LoadFile("stalker_walking_in_room");
+            if (clip == null) { Footsteps(); return; }
+            if (stalkerSteps.isPlaying && stalkerSteps.clip == clip) return;
+            stalkerSteps.clip = clip;
+            stalkerSteps.Play();
+        }
+
+        public static void StopStalkerSteps()
+        {
+            if (stalkerSteps != null && stalkerSteps.isPlaying) stalkerSteps.Stop();
+        }
+
+        /// <summary>Ящик стола: открыли и закрыли.</summary>
+        public static void Drawer() => PlayFile("desk-drawer-wooden-opened-closed", 0.9f, Pickup);
+
+        /// <summary>Звук укрытия: под кроватью, в шкафу, за шторой.</summary>
+        public static void Hiding(HideSpot spot)
+        {
+            if (spot == HideSpot.UnderBed) BedHide();
+            else if (spot == HideSpot.Wardrobe) WardrobeHide();
+            else if (spot == HideSpot.BehindCurtains) CurtainRustle();
+        }
+
+        /// <summary>Стол скрежещет по полу.</summary>
+        public static void TableScreech() => PlayFile("screech_of_the_table", 1f, Knock);
+
+        /// <summary>
+        /// Удар на каждое мигание каракули: низкий диссонирующий гул с падающей нотой и скрежещущим ударом.
+        /// Свой звук — scare_flash.wav (или .ogg) в Assets/Audio/Resources.
+        /// </summary>
+        public static void ScareFlash(int variant, float intensity)
+        {
+            float volume = Mathf.Lerp(0.5f, 1f, Mathf.Clamp01(intensity));
+            int v = Mathf.Abs(variant) % 3;
+            PlayFile("scare_flash", volume, () => Play(Get("scare" + v, () => ScareHit(v)), volume), quiet: true);
+        }
+
+        /// <summary>
+        /// Зловещий фон всей сцены (≈3,4 с): нарастающий кластер низких нот с дрожью и шёпот шума.
+        /// Свой звук — scare_drone.wav (или .ogg) в Assets/Audio/Resources.
+        /// </summary>
+        public static void ScareDrone() => PlayFile("scare_drone", 0.8f, () => Play(Get("scare_drone", ScareDroneClip), 0.8f), quiet: true);
+
+        static void PlayFile(string name, float volume, System.Action fallback, bool quiet = false)
+        {
+            AudioClip clip = LoadFile(name, quiet);
+            if (clip != null) Play(clip, volume);
+            else fallback?.Invoke();
+        }
+
+        static AudioClip LoadFile(string name, bool quiet = false)
+        {
+            string key = "file:" + name;
+            if (clips.TryGetValue(key, out AudioClip cached) && cached != null) return cached;
+            AudioClip clip = Resources.Load<AudioClip>(name);
+            if (clip == null)
+            {
+                if (!quiet && missingWarned.Add(name)) Debug.LogWarning("Sfx: нет файла Assets/Audio/Resources/" + name);
+            }
+            else clips[key] = clip;
+            return clip;
+        }
 
         public static void Knock() => Play(Get("knock", () => Thumps(3, 0.28f, 70f, 0.8f)));
 
@@ -105,7 +245,8 @@ namespace StillAwake
         public static void StartAmbient()
         {
             if (ambient == null) return;
-            ambient.clip = Get("ambient", RoomTone);
+            // Файл room_ambient (гул холодильника, 24 с, без шва) — иначе процедурная заглушка.
+            ambient.clip = LoadFile("room_ambient", quiet: true) ?? Get("ambient", RoomTone);
             ambient.Play();
         }
 
@@ -127,8 +268,10 @@ namespace StillAwake
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
         {
-            source = ambient = ringback = heart = breath = null;
+            source = ambient = ringback = heart = breath = stalkerSteps = null;
+            heartEnvelope = null;
             clips.Clear();
+            missingWarned.Clear();
         }
 
         static float[] Tones(float[] frequencies, float noteSeconds, float volume)
@@ -187,6 +330,58 @@ namespace StillAwake
                 smooth += (white - smooth) * lowpass;
                 float envelope = Mathf.Sin(Mathf.PI * i / length);
                 data[i] = smooth * envelope * volume * 4f;
+            }
+            return data;
+        }
+
+        /// <summary>Тяжёлый удар: расстроенные низкие пилы (малая секунда и тритон), падающий тон, шум удара и тёмный фильтр.</summary>
+        static float[] ScareHit(int variant)
+        {
+            int length = (int)(SampleRate * 0.9f);
+            var data = new float[length];
+            var random = new System.Random(31 + variant * 13);
+            float f0 = 46f + variant * 4f;
+            float lowpass = 0f;
+            for (int i = 0; i < length; i++)
+            {
+                float t = i / (float)SampleRate;
+                float envelope = Mathf.Exp(-t * 3.2f) * Mathf.Min(1f, i / 40f);
+                float glide = 1f - 0.25f * t;
+                float a = Saw(f0 * glide * t), b = Saw(f0 * 1.0595f * glide * t), c = Saw(f0 * 1.4142f * glide * t);
+                float body = (a + b) * 0.35f + c * 0.2f + Mathf.Sin(2f * Mathf.PI * 30f * t) * 0.5f;
+                float impact = (float)(random.NextDouble() * 2.0 - 1.0) * 0.4f * Mathf.Exp(-t * 25f);
+                float x = body * envelope * 1.4f + impact;
+                x = x / (1f + Mathf.Abs(x)) * 1.3f;
+                lowpass += (x - lowpass) * 0.25f;
+                data[i] = Mathf.Clamp(lowpass, -1f, 1f);
+            }
+            return data;
+        }
+
+        static float Saw(float phase) => 2f * (phase - Mathf.Floor(phase + 0.5f));
+
+        /// <summary>Зловещий фон: кластер 55 / 58 / 78 / 116 Гц с дрожью, медленный подъём, шёпот и спад.</summary>
+        static float[] ScareDroneClip()
+        {
+            int length = (int)(SampleRate * 3.4f);
+            var data = new float[length];
+            var random = new System.Random(77);
+            float slow = 0f, slower = 0f;
+            for (int i = 0; i < length; i++)
+            {
+                float t = i / (float)SampleRate;
+                float envelope = Mathf.SmoothStep(0f, 1f, t / 1.8f) * (1f - Mathf.SmoothStep(0f, 1f, (t - 2.4f) / 1f));
+                float tremolo = 0.75f + 0.25f * Mathf.Sin(2f * Mathf.PI * 5.5f * t);
+                float vibrato = 0.8f * Mathf.Sin(2f * Mathf.PI * 0.3f * t);
+                float tone = Mathf.Sin(2f * Mathf.PI * 55f * t + vibrato) * 0.3f
+                           + Mathf.Sin(2f * Mathf.PI * 58.27f * t + vibrato) * 0.25f
+                           + Mathf.Sin(2f * Mathf.PI * 77.78f * t + vibrato) * 0.18f
+                           + Mathf.Sin(2f * Mathf.PI * 116.5f * t + vibrato) * 0.12f;
+                float white = (float)(random.NextDouble() * 2.0 - 1.0);
+                slow += (white - slow) * 0.15f;
+                slower += (white - slower) * 0.02f;
+                float whisper = (slow - slower) * 0.6f;
+                data[i] = Mathf.Clamp((tone * tremolo + whisper * 0.5f) * envelope * 0.7f, -1f, 1f);
             }
             return data;
         }

@@ -6,6 +6,9 @@
 # Секреты между запусками: первый пароль супер-админа (ADMIN_PASSWORD_FILE=./secrets/admin-password.txt)
 /secrets/
 
+# Логи запуска (server.log, qa.log): в DEV_MODE там пароль супер-админа
+*.log
+
 # SQLite: локальная БД и служебные файлы (DB_PATH=./data/still-awake.db)
 /data/
 *.db

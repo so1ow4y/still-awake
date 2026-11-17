@@ -225,10 +225,12 @@ namespace StillAwake
         public string SessionId { get; private set; }
 
         /// <summary>Ночь идёт с сервером: ответы пишет модель. Иначе — скриптовые реплики.</summary>
-        public bool Online => sessionOpen;
+        public bool Online => sessionOpen || localMode;
 
         readonly List<string> pending = new List<string>();
         bool sessionOpen;
+        /// <summary>Сервера нет, но есть локальная модель (LocalLlm): сообщения пишет она.</summary>
+        bool localMode;
         int generation;
         int seq;
 
@@ -368,10 +370,13 @@ namespace StillAwake
             });
         }
 
-        /// <summary>Пробное сообщение от модели (отдельная сессия): показывает, сколько она реально думает.</summary>
-        public void TestChat(Action<bool, string> done) => StartCoroutine(TestChatRoutine(done));
+        /// <summary>
+        /// Пробное сообщение от модели (отдельная сессия): показывает, сколько она реально думает.
+        /// text пустой — он пишет первым, иначе отвечает на text.
+        /// </summary>
+        public void TestChat(string text, Action<bool, string> done) => StartCoroutine(TestChatRoutine(text, done));
 
-        IEnumerator TestChatRoutine(Action<bool, string> done)
+        IEnumerator TestChatRoutine(string text, Action<bool, string> done)
         {
             bool signedIn = false;
             string error = null;
@@ -394,7 +399,8 @@ namespace StillAwake
                 yield break;
             }
             float started = Time.realtimeSinceStartup;
-            var chat = new ChatRequest { message = "", @event = "first_contact", state = new NightState { clock = "00:30", phase = "strange", stalker = "street", light_on = true, hidden = "none" } };
+            bool first = string.IsNullOrWhiteSpace(text);
+            var chat = new ChatRequest { message = first ? "" : text.Trim(), @event = first ? "first_contact" : "", state = new NightState { clock = "00:30", phase = "strange", stalker = "street", light_on = true, hidden = "none" } };
             yield return Send("POST", "/v1/game/sessions/" + session + "/chat", JsonUtility.ToJson(chat), true, (ok, body, message) =>
             {
                 float seconds = Time.realtimeSinceStartup - started;
@@ -419,6 +425,7 @@ namespace StillAwake
             if (!signedIn)
             {
                 EndSession();   // сервера нет — играем без него
+                StartLocal();
                 yield break;
             }
             var request = new SessionRequest { game_version = Application.version, scenario = scenario };
@@ -429,6 +436,7 @@ namespace StillAwake
                 {
                     Debug.LogWarning("Still Awake: сессия на сервере не создана — " + error);
                     EndSession();
+                    StartLocal();
                     return;
                 }
                 SessionId = JsonUtility.FromJson<SessionResponse>(body).session_id;
@@ -437,11 +445,21 @@ namespace StillAwake
             });
         }
 
+        /// <summary>Без сервера: если рядом лежат llama-server и модель (LocalLlm) и ИИ включён — пишет локальная модель.</summary>
+        void StartLocal()
+        {
+            if (!AiEnabled || !LocalLlm.Available) return;
+            localMode = true;
+            LocalLlm.Instance.Warmup();
+        }
+
         /// <summary>Ночь закончилась: дальнейшие события и ответы этой ночи не нужны.</summary>
         public void EndSession()
         {
             generation++;
             sessionOpen = false;
+            localMode = false;
+            LocalLlm.ResetHistory();
             SessionId = null;
             pending.Clear();
             seq = 0;
@@ -471,12 +489,25 @@ namespace StillAwake
         /// </summary>
         public void Chat(string message, string eventId, NightState state, float timeout, Action<string> done)
         {
+            if (localMode)
+            {
+                StartCoroutine(LocalChatRoutine(message, eventId, state, timeout, done));
+                return;
+            }
             if (!sessionOpen)
             {
                 done(null);
                 return;
             }
             StartCoroutine(ChatRoutine(message, eventId, state, timeout, done));
+        }
+
+        IEnumerator LocalChatRoutine(string message, string eventId, NightState state, float timeout, Action<string> done)
+        {
+            int current = generation;
+            string reply = null;
+            yield return LocalLlm.Instance.Ask(message, eventId, state, timeout, r => reply = r);
+            done(current == generation ? reply : null);
         }
 
         IEnumerator ChatRoutine(string message, string eventId, NightState state, float timeout, Action<string> done)

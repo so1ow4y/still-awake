@@ -15,6 +15,8 @@ namespace StillAwake
         const float WardrobeSlitMax = 0.58f;
         const float BedSlitMin = 0.35f;
         const float BedSlitMax = 0.6f;
+        const float CurtainSlitMin = 0.42f;
+        const float CurtainSlitMax = 0.58f;
 
         static readonly Color HintColor = new Color(1f, 1f, 1f, 0.85f);
         static readonly Color HiddenShade = new Color(0f, 0f, 0f, 0.93f);
@@ -44,13 +46,19 @@ namespace StillAwake
         bool singleRoom;
         Text help, lockText;
         Text clock, hint, viewTitle, debugText, hiddenText, toastText, tooltipText;
-        Button turnLeft, turnRight, returnButton, unhideButton;
+        Button turnLeft, turnRight, returnButton, unhideButton, peekButton;
         ViewId currentView;
-        RectTransform hiddenRoot, wardrobeShade, bedShade, toast, tooltip, peepholeRoot;
-        CloseUp wardrobeView, bedView, peepholeView;
+        RectTransform hiddenRoot, wardrobeShade, bedShade, curtainShade, curtainCover, toast, tooltip, peepholeRoot;
+        HideSpot hiddenSpot;
+        bool curtainPeek;
+        CloseUp wardrobeView, bedView, curtainView, peepholeView;
         Text peepholeText;
+        RectTransform peepholeCaption;
+        /// <summary>Подложка подписей в укрытии и у глазка: светлый вид за ними не съедает текст.</summary>
+        static readonly Color CaptionColor = new Color(0f, 0f, 0f, 0.72f);
         Button peepholeClose;
         Image fade;
+        FearOverlay fear;
         float toastTimer, fadeAlpha, fadeSpeed;
 
         public static Hud Create(RectTransform canvas)
@@ -82,6 +90,12 @@ namespace StillAwake
             lockText.text = "Камера закреплена [" + Key(GameAction.CameraLock) + "]";
         }
 
+        /// <summary>Уровень страха 0–1: чем ближе сталкер, тем сильнее портится экран.</summary>
+        public void SetFear(float level) => fear?.SetTarget(level);
+
+        /// <summary>Сцена с чёрной каракулей и зловещим звуком — в конце посещения сталкера.</summary>
+        public void PlayScare() => fear?.PlayScare();
+
         public void SetCameraLocked(bool locked) => lockText.gameObject.SetActive(locked);
 
         /// <summary>Затемнить экран (переход между кадрами); FlashFromBlack потом проявляет новый кадр.</summary>
@@ -102,6 +116,9 @@ namespace StillAwake
         public void CreateOverlay(RectTransform canvas)
         {
             RectTransform root = Ui.Stretch(Ui.Node("HUD Overlay", canvas));
+
+            // Эффекты страха — под тостами и затемнением, но поверх комнаты, телефона и меню.
+            fear = FearOverlay.Create(root);
 
             // Внизу — мысли героини (субтитры), поэтому события («Стук в дверь») — сверху, под подсказкой.
             toastText = Ui.AutoSizeBox("Toast", root, new Color(0f, 0f, 0f, 0.78f), 26, out toast);
@@ -161,7 +178,8 @@ namespace StillAwake
 
             // Вид из укрытия (Views/*.png). Если картинки нет — тёмные плашки со щелью, как раньше.
             wardrobeView = BuildCloseUp("Wardrobe view", hiddenRoot, ArtPaths.HideWardrobe, new Vector2(0.44f, 0.15f), new Vector2(0.56f, 0.8f), 0.015f);
-            bedView = BuildCloseUp("Under bed view", hiddenRoot, ArtPaths.HideUnderBed, new Vector2(0.19f, 0.4f), new Vector2(0.31f, 0.7f), 0.19f);
+            bedView = BuildCloseUp("Under bed view", hiddenRoot, ArtPaths.HideUnderBed, new Vector2(0.19f, 0.17f), new Vector2(0.31f, 0.54f), 0.19f);
+            curtainView = BuildCloseUp("Behind curtains view", hiddenRoot, ArtPaths.HideCurtains, new Vector2(0.44f, 0.12f), new Vector2(0.56f, 0.82f), 0.01f);
 
             wardrobeShade = Ui.Stretch(Ui.Node("Wardrobe shade", hiddenRoot));
             Ui.Anchors(Ui.Image("Left", wardrobeShade, HiddenShade).rectTransform, 0f, 0f, WardrobeSlitMin, 1f);
@@ -171,23 +189,45 @@ namespace StillAwake
             Ui.Anchors(Ui.Image("Bottom", bedShade, HiddenShade).rectTransform, 0f, 0f, 1f, BedSlitMin);
             Ui.Anchors(Ui.Image("Top", bedShade, HiddenShade).rectTransform, 0f, BedSlitMax, 1f, 1f);
 
+            // За шторами видна щель между полотнами, как у дверец шкафа.
+            curtainShade = Ui.Stretch(Ui.Node("Curtain shade", hiddenRoot));
+            Ui.Anchors(Ui.Image("Left", curtainShade, HiddenShade).rectTransform, 0f, 0f, CurtainSlitMin, 1f);
+            Ui.Anchors(Ui.Image("Right", curtainShade, HiddenShade).rectTransform, CurtainSlitMax, 0f, 1f, 1f);
+
+            // Пока не выглядываешь, перед глазами только сами шторы (Views/hide_curtains_closed). Нет картинки — тёмная ткань.
+            Sprite closedArt = ArtLibrary.Load(ArtPaths.HideCurtainsClosed);
+            curtainCover = Ui.Stretch(Ui.Image("Curtain cover", hiddenRoot, closedArt != null ? Color.white : new Color(0.13f, 0.08f, 0.09f, 1f), closedArt).rectTransform);
+
             // Подпись и кнопка — выше хотбара инвентаря, который занимает низ экрана.
-            hiddenText = Ui.Text("Hidden text", hiddenRoot, "", 26, Color.white);
-            Ui.Place(hiddenText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 210f), new Vector2(1000f, 40f));
+            hiddenText = Caption("Hidden text", hiddenRoot, out _);
 
             unhideButton = Ui.Button("Unhide", hiddenRoot, "Вылезти", () => UnhideClicked?.Invoke(), 24);
             Ui.Place((RectTransform)unhideButton.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 130f), new Vector2(300f, 64f));
+
+            // Только за шторами: можно выглянуть и спрятаться обратно. На шансы быть пойманной это не влияет.
+            peekButton = Ui.Button("Peek", hiddenRoot, "Выглянуть", () => SetCurtainPeek(!curtainPeek), 24);
+            Ui.Place((RectTransform)peekButton.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-350f, 130f), new Vector2(380f, 64f));
 
             hiddenRoot.gameObject.SetActive(false);
 
             peepholeRoot = Ui.Stretch(Ui.Node("Peephole", root));
             peepholeView = BuildCloseUp("Peephole view", peepholeRoot, ArtPaths.Peephole, new Vector2(0.38f, 0.05f), new Vector2(0.62f, 0.8f), 0f);
             if (!peepholeView.HasArt) peepholeView.Background.color = new Color(0.12f, 0.12f, 0.1f);
-            peepholeText = Ui.Text("Peephole text", peepholeRoot, "", 26, Color.white);
-            Ui.Place(peepholeText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 210f), new Vector2(1000f, 40f));
+            peepholeText = Caption("Peephole text", peepholeRoot, out peepholeCaption);
             peepholeClose = Ui.Button("Leave peephole", peepholeRoot, "Отойти от двери", () => PeepholeCloseClicked?.Invoke(), 24);
             Ui.Place((RectTransform)peepholeClose.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 130f), new Vector2(340f, 64f));
             peepholeRoot.gameObject.SetActive(false);
+        }
+
+        /// <summary>Подпись над кнопками внизу: текст на тёмной плашке по его размеру, с обводкой.</summary>
+        static Text Caption(string name, RectTransform parent, out RectTransform box)
+        {
+            Text text = Ui.AutoSizeBox(name, parent, CaptionColor, 26, out box);
+            Ui.Place(box, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 210f), Vector2.zero);
+            var outline = text.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color(0f, 0f, 0f, 0.85f);
+            outline.effectDistance = new Vector2(1.5f, -1.5f);
+            return text;
         }
 
         static CloseUp BuildCloseUp(string name, RectTransform parent, string artPath, Vector2 min, Vector2 max, float wander)
@@ -211,6 +251,7 @@ namespace StillAwake
             peepholeRoot.gameObject.SetActive(open);
             peepholeView.Background.gameObject.SetActive(open);
             peepholeText.text = text;
+            peepholeCaption.gameObject.SetActive(!string.IsNullOrEmpty(text));
         }
 
         /// <summary>Сталкер на открытом виде «изнутри»: у двери — в глазке, в комнате — из укрытия. Каждый кадр.</summary>
@@ -219,6 +260,7 @@ namespace StillAwake
             UpdateCloseUp(peepholeView, atDoor);
             UpdateCloseUp(wardrobeView, inRoom);
             UpdateCloseUp(bedView, inRoom);
+            UpdateCloseUp(curtainView, inRoom);
         }
 
         static void UpdateCloseUp(CloseUp view, bool visible)
@@ -268,9 +310,33 @@ namespace StillAwake
             bedView.Background.gameObject.SetActive(spot == HideSpot.UnderBed && bedView.HasArt);
             wardrobeShade.gameObject.SetActive(spot == HideSpot.Wardrobe && !wardrobeView.HasArt);
             bedShade.gameObject.SetActive(spot == HideSpot.UnderBed && !bedView.HasArt);
-            hiddenText.text = spot == HideSpot.Wardrobe
-                ? "Ты в шкафу. Сквозь щель видно комнату."
+            hiddenSpot = spot;
+            curtainPeek = false;
+            hiddenText.text = spot == HideSpot.Wardrobe ? "Ты в шкафу. Сквозь щель видно комнату."
                 : "Ты под кроватью. Видно только пол.";
+            RefreshCurtains();
+        }
+
+        /// <summary>За шторами можно выглянуть в щель и спрятаться обратно. Чисто обзор: игровая логика об этом не знает.</summary>
+        void SetCurtainPeek(bool peek)
+        {
+            if (hiddenSpot != HideSpot.BehindCurtains) return;
+            if (curtainPeek != peek) Sfx.CurtainRustle();
+            curtainPeek = peek;
+            RefreshCurtains();
+        }
+
+        void RefreshCurtains()
+        {
+            bool curtains = hiddenSpot == HideSpot.BehindCurtains;
+            bool peek = curtains && curtainPeek;
+            curtainCover.gameObject.SetActive(curtains && !peek);
+            curtainView.Background.gameObject.SetActive(peek && curtainView.HasArt);
+            curtainShade.gameObject.SetActive(peek && !curtainView.HasArt);
+            peekButton.gameObject.SetActive(curtains);
+            if (!curtains) return;
+            Ui.SetLabel(peekButton, peek ? "Спрятаться полностью" : "Выглянуть");
+            hiddenText.text = peek ? "Ты выглядываешь из-за штор. Сквозь щель видно комнату." : "Ты за шторами. Перед глазами только ткань.";
         }
 
         public void ShowToast(string text, float seconds = 2.5f)

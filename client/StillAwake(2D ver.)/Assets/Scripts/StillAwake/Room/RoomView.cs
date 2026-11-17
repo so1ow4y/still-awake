@@ -12,7 +12,7 @@ namespace StillAwake
     public sealed class RoomView : MonoBehaviour
     {
         static readonly Color MissingArtColor = new Color(0.8f, 0.8f, 0.8f);
-        static readonly Color CurtainsColor = new Color(0.45f, 0.36f, 0.33f, 0.97f);
+        static readonly Color CurtainsColor = new Color(0.2f, 0.5f, 0.54f, 0.97f);
         static readonly Color MoonlightColor = new Color(0.62f, 0.72f, 1f);
 
         public ViewId Current { get; private set; }

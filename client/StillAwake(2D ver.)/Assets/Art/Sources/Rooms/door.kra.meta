@@ -1,0 +1,27 @@
+fileFormatVersion: 2
+guid: 2abab42d676f32c4583c8f2757a5976d
+ScriptedImporter:
+  internalIDToNameTable: []
+  externalObjects: {}
+  serializedVersion: 2
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+  script: {fileID: 11500000, guid: a6ae63f99032a51448256fc6d0c53c68, type: 3}
+  LayersInfo:
+  - LayerId: '{396fe0d0-2834-47ca-9bbf-c19754888fcc}'
+  - LayerId: '{d93247b9-8437-4146-abb9-97a453dc3d24}'
+  - LayerId: '{24f99ee2-4a06-484d-b3be-b1b87f704620}'
+  - LayerId: '{09a43328-ce5e-48df-bd1a-c6d10c22ab8a}'
+  - LayerId: '{3616ad37-e0d3-4b33-8efe-2df567beefcb}'
+  - LayerId: '{7b7f5b58-3bf8-465a-91fe-6a0ee1d61105}'
+  - LayerId: '{3a7a0496-8cef-4be8-b975-67bdd6a160bd}'
+  - LayerId: '{d326928e-ac96-48a2-ae07-e45390344d5f}'
+  - LayerId: '{69a6eb30-d741-41b7-a360-2653952f5f5c}'
+  - LayerId: '{423a794a-3daa-457a-9a93-f3bbcefefe26}'
+  - LayerId: '{e68083b2-08c1-4cff-ab77-26cdce1b3c8a}'
+  - LayerId: '{e41dee59-2236-4bbf-afaa-c634bb90efc0}'
+  - LayerId: '{5d1b9b2c-88bc-4dad-bf6c-01d1dfae2b3e}'
+  - LayerId: '{301987b9-bd2d-4048-9169-adcbcc1def7a}'
+  - LayerId: MargedTexture
+  LayersSave: []

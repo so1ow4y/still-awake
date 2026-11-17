@@ -11,7 +11,7 @@ namespace StillAwake
     {
         const float CharsPerSecond = 55f;
         const float FadeSeconds = 0.4f;
-        static readonly Color BandColor = new Color(0f, 0f, 0f, 0.6f);
+        static readonly Color BandColor = new Color(0f, 0f, 0f, 0.72f);
 
         public string Current { get; private set; } = "";
         public bool IsShowing => group.alpha > 0.01f;
@@ -31,9 +31,10 @@ namespace StillAwake
 
             subtitles.text = Ui.Text("Text", band.transform, "", 26, new Color(1f, 0.96f, 0.9f), TextAnchor.MiddleCenter, FontStyle.Italic);
             Ui.Stretch(subtitles.text.rectTransform, 28f, 8f, 28f, 8f);
-            var shadow = subtitles.text.gameObject.AddComponent<Shadow>();
-            shadow.effectColor = new Color(0f, 0f, 0f, 0.8f);
-            shadow.effectDistance = new Vector2(2f, -2f);
+            // Обводка, а не тень: читается и на светлом виде из укрытия, и на тёмной комнате.
+            var outline = subtitles.text.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color(0f, 0f, 0f, 0.9f);
+            outline.effectDistance = new Vector2(1.5f, -1.5f);
             return subtitles;
         }
 

@@ -36,16 +36,16 @@ namespace StillAwake
             {
                 case RoomContent.WindowGlass:
                     actions.Add(new RoomAction("Посмотреть в окно", LookOutside));
+                    if (ctx.RoomView.IsAuthored) actions.Add(new RoomAction("Спрятаться за шторами", () => Hide(HideSpot.BehindCurtains)));
                     if (ctx.RoomView.IsAuthored) actions.Add(new RoomAction(Room.CurtainsClosed ? "Раздвинуть шторы" : "Задёрнуть шторы", ToggleCurtains));
-                    actions.Add(BreakGlass("Разбить стекло", 40f,
-                        "Локоть в рукаве — в стекло. Звон на весь дом. Я выбрала самый длинный осколок и обмотала его край тканью."));
                     break;
                 case RoomContent.CurtainLeft:
                 case RoomContent.CurtainRight:
                     actions.Add(new RoomAction(Room.CurtainsClosed ? "Раздвинуть шторы" : "Задёрнуть шторы", ToggleCurtains));
+                    actions.Add(new RoomAction("Спрятаться за шторами", () => Hide(HideSpot.BehindCurtains)));
                     break;
                 case RoomContent.WindowTable:
-                    actions.Add(Search(hotspot.Id, "Обыскать ящик", ItemCatalog.Flashlight, "В ящике — фонарик. Батарейки вроде живые."));
+                    actions.Add(Search(hotspot.Id, "Обыскать ящик", ItemCatalog.Flashlight, "В ящике — фонарик. Батарейки вроде живые.", Sfx.Drawer));
                     actions.Add(new RoomAction(Room.TableMoved ? "Вернуть стол на место" : "Передвинуть стол", MoveTable));
                     break;
 
@@ -61,13 +61,13 @@ namespace StillAwake
                     actions.Add(new RoomAction(Room.LightOn ? "Выключить свет" : "Включить свет", ToggleLight));
                     break;
                 case RoomContent.Hanger:
-                    actions.Add(Search(hotspot.Id, "Обыскать карманы", ItemCatalog.Key, "В кармане куртки — ключ от комнаты."));
+                    actions.Add(Search(hotspot.Id, "Обыскать куртку", ItemCatalog.Key, "В кармане куртки на кресле — ключ от комнаты."));
                     break;
                 case RoomContent.Desk:
-                    if (ctx.RoomView.IsAuthored) actions.Add(Search(hotspot.Id, "Обыскать ящик", ItemCatalog.Key, "В ящике стола — ключ от комнаты."));
+                    if (ctx.RoomView.IsAuthored) actions.Add(Search(hotspot.Id, "Обыскать ящик", ItemCatalog.Key, "В ящике стола — ключ от комнаты.", Sfx.Drawer));
                     break;
                 case RoomContent.Nightstand:
-                    if (ctx.RoomView.IsAuthored) actions.Add(Search(hotspot.Id, "Обыскать тумбу", ItemCatalog.Powerbank, "В тумбе — пауэрбанк."));
+                    if (ctx.RoomView.IsAuthored) actions.Add(Search(hotspot.Id, "Обыскать тумбу", ItemCatalog.Powerbank, "В тумбе — пауэрбанк.", Sfx.Drawer));
                     break;
                 case RoomContent.Laptop:
                     actions.Add(new RoomAction("Открыть ноутбук", ReadLaptop));
@@ -78,7 +78,7 @@ namespace StillAwake
                     actions.Add(new RoomAction("Залезть под кровать", () => Hide(HideSpot.UnderBed)));
                     break;
                 case RoomContent.Box:
-                    actions.Add(Search(hotspot.Id, ctx.RoomView.IsAuthored ? "Открыть книгу" : "Открыть коробку", ItemCatalog.Note, "Между страницами — сложенная записка."));
+                    actions.Add(Search(hotspot.Id, ctx.RoomView.IsAuthored ? "Открыть книгу" : "Открыть коробку", ItemCatalog.Note, "Между страницами — сложенная записка.", ctx.RoomView.IsAuthored ? (System.Action)Sfx.Book : null));
                     break;
 
                 case RoomContent.Wardrobe:
@@ -110,7 +110,7 @@ namespace StillAwake
             return actions;
         }
 
-        RoomAction Search(string hotspotId, string title, string itemId, string found) =>
+        RoomAction Search(string hotspotId, string title, string itemId, string found, System.Action sound = null) =>
             new RoomAction(title, () =>
             {
                 if (Room.Looted.Contains(hotspotId)) return "Здесь больше ничего нет.";
@@ -119,7 +119,8 @@ namespace StillAwake
 
                 Room.Looted.Add(hotspotId);
                 MakeNoise(3f);
-                Sfx.Pickup();
+                if (sound != null) sound();
+                else Sfx.Pickup();
                 ctx.Hud.ShowToast("Получено: " + ItemCatalog.Get(itemId).Title);
                 Track("item_found", ("item", itemId));
                 return found;
@@ -148,6 +149,7 @@ namespace StillAwake
         string ToggleCurtains()
         {
             Room.CurtainsClosed = !Room.CurtainsClosed;
+            Sfx.CurtainRustle();
             MakeNoise(3f);
             Room.NotifyChanged();
             if (Room.CurtainsClosed) OnCurtainsClosed();
@@ -157,6 +159,7 @@ namespace StillAwake
         string MoveTable()
         {
             Room.TableMoved = !Room.TableMoved;
+            Sfx.TableScreech();
             MakeNoise(45f);
             return "Ножки стола со скрежетом проехали по полу. Очень громко.";
         }
@@ -172,6 +175,7 @@ namespace StillAwake
             if (!ctx.Inventory.Has(ItemCatalog.Key)) return "Нужен ключ. Где-то в комнате он должен быть.";
 
             Room.DoorLocked = !Room.DoorLocked;
+            Sfx.DoorLock();
             MakeNoise(8f);
             Room.NotifyChanged();
             if (Room.DoorLocked) Stalker.OnDoorLocked();
@@ -205,7 +209,7 @@ namespace StillAwake
                 if (!ctx.Inventory.Add(ItemCatalog.Shard)) return "Инвентарь заполнен — некуда взять осколок.";
 
                 Room.GlassBroken = true;
-                Sfx.Knock();
+                Sfx.MirrorBreak();
                 MakeNoise(noise);
                 Stalker.AddAttention(noise * 0.5f);
                 ctx.Hud.ShowToast("Получено: " + ItemCatalog.Get(ItemCatalog.Shard).Title);
@@ -216,7 +220,7 @@ namespace StillAwake
         string ToggleLight()
         {
             Room.LightOn = !Room.LightOn;
-            Sfx.Switch();
+            Sfx.LightSwitch();
             MakeNoise(2f);
             Room.NotifyChanged();
             if (!Room.LightOn) OnLightTurnedOff();
@@ -260,6 +264,7 @@ namespace StillAwake
 
                 case ItemCatalog.Flashlight:
                     Room.FlashlightOn = !Room.FlashlightOn;
+                    Sfx.Flashlight();
                     Room.NotifyChanged();
                     if (Room.FlashlightOn && Room.Hidden != HideSpot.None) MakeNoise(15f);
                     if (Room.FlashlightOn && Stalker.Node == StalkerNode.Window && !Room.CurtainsClosed) Stalker.AddAttention(15f);

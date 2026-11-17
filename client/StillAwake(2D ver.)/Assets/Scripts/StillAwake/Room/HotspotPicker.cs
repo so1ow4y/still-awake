@@ -4,9 +4,9 @@ using UnityEngine;
 namespace StillAwake
 {
     /// <summary>
-    /// Выбирает область под курсором. Если области накладываются, побеждает та, на которой реально
-    /// стоит курсор и которая «точнее»: сначала явный приоритет, затем меньшая площадь
-    /// (кружка на столе важнее стола), затем близость центра к курсору.
+    /// Выбирает область под курсором. Области — прямоугольники вокруг предметов. Если прямоугольники
+    /// накладываются, побеждает предмет, нарисованный спереди (книга на тумбе, торшер перед картиной),
+    /// затем явный приоритет, затем меньшая площадь, затем близость центра к курсору.
     /// Силуэт сталкера в окне или в двери считается частью окна или двери — по нему тоже можно кликнуть.
     /// </summary>
     public sealed class HotspotPicker : MonoBehaviour
@@ -68,6 +68,7 @@ namespace StillAwake
 
         static bool IsBetter(Hotspot a, Hotspot b, Vector2 point)
         {
+            if (a.DrawOrder != b.DrawOrder) return a.DrawOrder > b.DrawOrder;
             if (a.Def.Priority != b.Def.Priority) return a.Def.Priority > b.Def.Priority;
             if (!Mathf.Approximately(a.Area, b.Area)) return a.Area < b.Area;
             return (a.Center - point).sqrMagnitude < (b.Center - point).sqrMagnitude;

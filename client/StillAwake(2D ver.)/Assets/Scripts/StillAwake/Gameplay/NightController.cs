@@ -164,6 +164,7 @@ namespace StillAwake
         {
             if (Paused) Time.timeScale = 1f;
             Sfx.StopRingback();
+            Sfx.StopStalkerSteps();
             if (ctx != null && ctx.Backend != null) ctx.Backend.EndSession();
         }
 
@@ -174,6 +175,7 @@ namespace StillAwake
             ctx.Camera.Hold = ctx.PhoneView.PointerOver || ctx.InventoryView.PointerOver || ctx.Menu.IsOpen ||
                               ctx.InventoryView.IsDragging || ctx.Hud.PeepholeOpen;
             ctx.Hud.SetCloseUpStalker(Stalker.Node == StalkerNode.Door, Stalker.Node == StalkerNode.Room);
+            ctx.Hud.SetFear(over ? 0f : FearLevel());
             if (over || Paused) return;
 
             float dt = Time.deltaTime;
@@ -187,6 +189,21 @@ namespace StillAwake
             ctx.Hud.SetDebug(debugStalker ? DebugText() : null);
 
             if (Elapsed >= Settings.NightSeconds) Dawn();
+        }
+
+        /// <summary>
+        /// Уровень страха 0–1 для эффектов на экране — только когда он совсем рядом: за дверью 0.55, в комнате 1.
+        /// На улице и под окном экран чистый.
+        /// </summary>
+        float FearLevel()
+        {
+            if (!Stalker.Active) return 0f;
+            switch (Stalker.Node)
+            {
+                case StalkerNode.Door: return 0.55f;
+                case StalkerNode.Room: return 1f;
+                default: return 0f;
+            }
         }
 
         /// <summary>
@@ -235,6 +252,8 @@ namespace StillAwake
         {
             if (over)
             {
+                // Пока идёт сцена концовки, клавиши её только пропускают (это делает сам EndScreen).
+                if (!ctx.EndScreen.TextShown) return;
                 if (GameInput.KeyPressed(Key.N) && ctx.EndScreen.NextVisible) ctx.NextNight?.Invoke();
                 else if (GameInput.KeyPressed(Key.R) || GameInput.KeyPressed(Key.Enter)) ctx.Restart();
                 else if (GameInput.KeyPressed(Key.Escape)) ctx.ToMenu?.Invoke();
@@ -468,6 +487,7 @@ namespace StillAwake
             if (Room.Hidden != HideSpot.None) return null;
 
             Room.Hidden = spot;
+            Sfx.Hiding(spot);
             ctx.Menu.Close();
             ctx.Hud.ShowHidden(spot);
             Track("hide", ("spot", spot.ToString()), ("stalker", Stalker.Node.ToString()));
@@ -487,6 +507,7 @@ namespace StillAwake
             if (over || Room.Hidden == HideSpot.None) return;
 
             Track("unhide", ("spot", Room.Hidden.ToString()), ("stalker", Stalker.Node.ToString()));
+            Sfx.Hiding(Room.Hidden);
             Room.Hidden = HideSpot.None;
             ctx.Hud.ShowHidden(HideSpot.None);
             RefreshInputLocks();
@@ -556,6 +577,9 @@ namespace StillAwake
         void OnStalkerMoved(StalkerNode node)
         {
             Track("stalker", ("node", node.ToString()), ("clock", ClockText));
+            // Шаги звучат всё посещение: пока он в комнате (ушёл, поймал или рассвет — стихают).
+            if (node == StalkerNode.Room) Sfx.StartStalkerSteps();
+            else Sfx.StopStalkerSteps();
             if (node == StalkerNode.Window) OnStalkerAtWindow();
             UpdateHint();
         }
@@ -596,7 +620,7 @@ namespace StillAwake
             bool hidden = Room.Hidden != HideSpot.None;
             if (Stalker.FinalAssault && Stalker.Node != StalkerNode.Room) ctx.Hud.SetHint("6 AM. Он идёт за тобой. Никто не приедет.", true);
             else if (Stalker.Node == StalkerNode.Room) ctx.Hud.SetHint("Он в комнате. Не шевелись.", true);
-            else if (Stalker.Node == StalkerNode.Door) ctx.Hud.SetHint("Кто-то у двери! Спрячься: шкаф или под кровать.", true);
+            else if (Stalker.Node == StalkerNode.Door) ctx.Hud.SetHint("Кто-то у двери! Спрячься: шкаф, кровать или шторы.", true);
             else if (hidden) ctx.Hud.SetHint("Ты в укрытии. " + KeyBindings.Short(GameAction.Unhide) + " — вылезти.", false);
             else if (Phase == NightPhase.Calm) ctx.Hud.SetHint("Ночь. Осмотрись в комнате.", false);
             else if (rescueCalled) ctx.Hud.SetHint("Помощь едет. Продержись до 6 AM.", false);
@@ -640,26 +664,28 @@ namespace StillAwake
                     "что он больше не встал. Стекло порезало ладонь до кости, но боли не было. Была тишина.\n\n" +
                     "Полиция приехала к шести, как и обещали. Тебя нашли на полу, рядом с ним. Наручники щёлкнули так же тихо, " +
                     "как замок в твоей двери. Следствие, суд, «превышение пределов необходимой обороны». Теперь между тобой и миром — решётка. " +
-                    "Но по ночам ты, наконец, спишь.", false);
+                    "Но по ночам ты, наконец, спишь.", false, false, ArtPaths.EndingStab, ArtPaths.EndingPrison);
                 return;
             }
             ctx.EndScreen.Show("Утро без него",
                 "Дверца шкафа скрипнула, и в щель упал свет. Ты ударила раньше, чем успела испугаться. " +
                 "Один раз. Этого хватило.\n\nКогда рассвело, в комнате было очень тихо. Никто не звонил в дверь, никто не задавал вопросов — " +
-                "ты ведь никого не звала. Телефон больше не вибрировал.\n\nТы выжила. И это — единственное, что теперь имеет значение." + Survived(), true, CanGoNext);
+                "ты ведь никого не звала. Телефон больше не вибрировал.\n\nТы выжила. И это — единственное, что теперь имеет значение." + Survived(), true, CanGoNext,
+                ArtPaths.EndingStab);
         }
 
         void Lose(string reason)
         {
             Track("night_end", ("result", "caught"), ("reason", reason), ("visits", Stalker.Visits), ("clock", ClockText));
             Finish();
-            ctx.EndScreen.Show("Он нашёл тебя.", reason + "\n\nВремя: " + HourText + ".", false);
+            ctx.EndScreen.Show("Он нашёл тебя.", reason + "\n\nВремя: " + HourText + ".", false, false, ArtPaths.EndingCaught);
         }
 
         void Finish()
         {
             if (over) return;
             over = true;
+            Sfx.StopStalkerSteps();
             if (Stalker.Active) Stalker.Leave();
             ctx.Menu.Close();
             ctx.Hud.ShowPeephole(false);

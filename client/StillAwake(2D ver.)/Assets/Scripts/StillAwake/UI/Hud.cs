@@ -177,7 +177,7 @@ namespace StillAwake
             hiddenRoot = Ui.Stretch(Ui.Node("Hidden overlay", root));
 
             // Вид из укрытия (Views/*.png). Если картинки нет — тёмные плашки со щелью, как раньше.
-            wardrobeView = BuildCloseUp("Wardrobe view", hiddenRoot, ArtPaths.HideWardrobe, new Vector2(0.44f, 0.15f), new Vector2(0.56f, 0.8f), 0.015f);
+            wardrobeView = BuildCloseUp("Wardrobe view", hiddenRoot, ArtPaths.HideWardrobe, new Vector2(0.36f, 0.15f), new Vector2(0.49f, 0.8f), 0.015f);
             bedView = BuildCloseUp("Under bed view", hiddenRoot, ArtPaths.HideUnderBed, new Vector2(0.19f, 0.17f), new Vector2(0.31f, 0.54f), 0.19f);
             curtainView = BuildCloseUp("Behind curtains view", hiddenRoot, ArtPaths.HideCurtains, new Vector2(0.44f, 0.12f), new Vector2(0.56f, 0.82f), 0.01f);
 
@@ -211,7 +211,7 @@ namespace StillAwake
             hiddenRoot.gameObject.SetActive(false);
 
             peepholeRoot = Ui.Stretch(Ui.Node("Peephole", root));
-            peepholeView = BuildCloseUp("Peephole view", peepholeRoot, ArtPaths.Peephole, new Vector2(0.38f, 0.05f), new Vector2(0.62f, 0.8f), 0f);
+            peepholeView = BuildCloseUp("Peephole view", peepholeRoot, ArtPaths.Peephole, new Vector2(0.425f, 0.35f), new Vector2(0.57f, 0.76f), 0f);
             if (!peepholeView.HasArt) peepholeView.Background.color = new Color(0.12f, 0.12f, 0.1f);
             peepholeText = Caption("Peephole text", peepholeRoot, out peepholeCaption);
             peepholeClose = Ui.Button("Leave peephole", peepholeRoot, "Отойти от двери", () => PeepholeCloseClicked?.Invoke(), 24);

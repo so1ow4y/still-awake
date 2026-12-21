@@ -161,6 +161,7 @@ namespace StillAwake
             switch (result)
             {
                 case AuthResult.Ok:
+                    BackendClient.Offline = false;
                     BackendClient.SessionChecked = true;
                     Destroy(gameObject);
                     passed?.Invoke();
@@ -184,6 +185,7 @@ namespace StillAwake
         /// <summary>Сервер не отвечает — играть на заготовленных репликах. Ночи не сохраняются, вход спросят в следующий раз.</summary>
         void PlayOffline()
         {
+            BackendClient.Offline = true;
             BackendClient.SessionChecked = true;
             Destroy(gameObject);
             passed?.Invoke();

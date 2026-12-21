@@ -11,7 +11,7 @@ namespace StillAwake
     {
         const int SampleRate = 44100;
 
-        static AudioSource source, ambient, ringback, heart, breath, stalkerSteps;
+        static AudioSource source, ambient, ringback, heart, breath, stalkerSteps, whiteNoise;
         /// <summary>Огибающая звука сердца: 100 значений на секунду клипа, 0–1.</summary>
         static float[] heartEnvelope;
         const int EnvelopeRate = 100;
@@ -36,6 +36,9 @@ namespace StillAwake
             stalkerSteps = audioSource.gameObject.AddComponent<AudioSource>();
             stalkerSteps.loop = true;
             stalkerSteps.volume = 0.9f;
+            whiteNoise = audioSource.gameObject.AddComponent<AudioSource>();
+            whiteNoise.loop = true;
+            whiteNoise.volume = 0.2f;
         }
 
         /// <summary>
@@ -250,6 +253,22 @@ namespace StillAwake
             ambient.Play();
         }
 
+        /// <summary>
+        /// Белый шум вступления главы: шипение под заголовком и монологом, пока идёт NightIntro.
+        /// Свой звук — white_noise.wav (или .ogg) в Assets/Audio/Resources, иначе процедурная петля.
+        /// </summary>
+        public static void StartWhiteNoise()
+        {
+            if (whiteNoise == null) return;
+            whiteNoise.clip = LoadFile("white_noise", quiet: true) ?? Get("white_noise", WhiteNoise);
+            whiteNoise.Play();
+        }
+
+        public static void StopWhiteNoise()
+        {
+            if (whiteNoise != null && whiteNoise.isPlaying) whiteNoise.Stop();
+        }
+
         static void Play(AudioClip clip, float volume = 1f)
         {
             if (source != null) source.PlayOneShot(clip, volume);
@@ -268,7 +287,7 @@ namespace StillAwake
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
         {
-            source = ambient = ringback = heart = breath = stalkerSteps = null;
+            source = ambient = ringback = heart = breath = stalkerSteps = whiteNoise = null;
             heartEnvelope = null;
             clips.Clear();
             missingWarned.Clear();
@@ -467,6 +486,20 @@ namespace StillAwake
                     : phase > 0.5f && phase < 0.9f ? Mathf.Sin(Mathf.PI * (phase - 0.5f) / 0.4f) * 0.7f : 0f;
                 smooth += ((float)(random.NextDouble() * 2.0 - 1.0) - smooth) * 0.12f;
                 data[i] = smooth * envelope * 0.6f;
+            }
+            return data;
+        }
+
+        /// <summary>Петля 4 с: белый шум; концы сходятся, чтобы петля не щёлкала.</summary>
+        static float[] WhiteNoise()
+        {
+            int length = SampleRate * 4;
+            var data = new float[length];
+            var random = new System.Random(23);
+            for (int i = 0; i < length; i++)
+            {
+                float fade = Mathf.Min(1f, Mathf.Min(i, length - i) / (float)(SampleRate / 10));
+                data[i] = (float)(random.NextDouble() * 2.0 - 1.0) * 0.5f * fade;
             }
             return data;
         }

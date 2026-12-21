@@ -15,9 +15,11 @@ namespace StillAwake
                 ViewId? destination = null;
                 switch (hotspot.Id)
                 {
+                    case RoomContent.CurtainLeft: case RoomContent.CurtainRight:
                     case RoomContent.WindowGlass: case RoomContent.WindowTable: destination = ViewId.Window; break;
-                    case RoomContent.Door: case RoomContent.Desk: case RoomContent.Laptop: destination = ViewId.Door; break;
+                    case RoomContent.Door: case RoomContent.Desk: case RoomContent.Computer: destination = ViewId.Door; break;
                     case RoomContent.Bed: destination = ViewId.UnderBed; break;
+                    case RoomContent.Book: case RoomContent.Vase:
                     case RoomContent.Wardrobe: case RoomContent.Nightstand: case RoomContent.Mirror: case RoomContent.Fridge: destination = ViewId.Wardrobe; break;
                 }
                 if (destination.HasValue)
@@ -37,11 +39,11 @@ namespace StillAwake
                 case RoomContent.WindowGlass:
                     actions.Add(new RoomAction("Посмотреть в окно", LookOutside));
                     if (ctx.RoomView.IsAuthored) actions.Add(new RoomAction("Спрятаться за шторами", () => Hide(HideSpot.BehindCurtains)));
-                    if (ctx.RoomView.IsAuthored) actions.Add(new RoomAction(Room.CurtainsClosed ? "Раздвинуть шторы" : "Задёрнуть шторы", ToggleCurtains));
+                    if (ctx.RoomView.IsAuthored) AddCurtainActions(actions);
                     break;
                 case RoomContent.CurtainLeft:
                 case RoomContent.CurtainRight:
-                    actions.Add(new RoomAction(Room.CurtainsClosed ? "Раздвинуть шторы" : "Задёрнуть шторы", ToggleCurtains));
+                    AddCurtainActions(actions);
                     actions.Add(new RoomAction("Спрятаться за шторами", () => Hide(HideSpot.BehindCurtains)));
                     break;
                 case RoomContent.WindowTable:
@@ -67,18 +69,21 @@ namespace StillAwake
                     if (ctx.RoomView.IsAuthored) actions.Add(Search(hotspot.Id, "Обыскать ящик", ItemCatalog.Key, "В ящике стола — ключ от комнаты.", Sfx.Drawer));
                     break;
                 case RoomContent.Nightstand:
-                    if (ctx.RoomView.IsAuthored) actions.Add(Search(hotspot.Id, "Обыскать тумбу", ItemCatalog.Powerbank, "В тумбе — пауэрбанк.", Sfx.Drawer));
+                    actions.Add(Search(hotspot.Id, "Обыскать тумбу", ItemCatalog.Powerbank, "В тумбе — пауэрбанк.", Sfx.Drawer));
                     break;
-                case RoomContent.Laptop:
-                    actions.Add(new RoomAction("Открыть ноутбук", ReadLaptop));
+                case RoomContent.Computer:
+                    actions.Add(new RoomAction("Открыть браузер", ReadDesktop));
                     break;
 
                 case RoomContent.Bed:
                 case RoomContent.UnderBedGap:
                     actions.Add(new RoomAction("Залезть под кровать", () => Hide(HideSpot.UnderBed)));
                     break;
+                case RoomContent.Book:
+                    actions.Add(Search(RoomContent.Book, "Открыть книгу", ItemCatalog.Note, "Между страницами — сложенная записка.", Sfx.Book));
+                    break;
                 case RoomContent.Box:
-                    actions.Add(Search(hotspot.Id, ctx.RoomView.IsAuthored ? "Открыть книгу" : "Открыть коробку", ItemCatalog.Note, "Между страницами — сложенная записка.", ctx.RoomView.IsAuthored ? (System.Action)Sfx.Book : null));
+                    actions.Add(Search(RoomContent.Book, "Открыть коробку", ItemCatalog.Note, "На дне — сложенная записка."));
                     break;
 
                 case RoomContent.Wardrobe:
@@ -146,12 +151,23 @@ namespace StillAwake
             }
         }
 
-        string ToggleCurtains()
+        void AddCurtainActions(List<RoomAction> actions)
         {
-            Room.CurtainsClosed = !Room.CurtainsClosed;
+            if (!Room.CurtainsHalf)
+                actions.Add(new RoomAction("Прикрыть наполовину", () => SetCurtains(RoomState.CurtainPosition.Half)));
+            if (!Room.CurtainsClosed)
+                actions.Add(new RoomAction("Задёрнуть шторы", () => SetCurtains(RoomState.CurtainPosition.Closed)));
+            if (Room.Curtains != RoomState.CurtainPosition.Open)
+                actions.Add(new RoomAction("Раздвинуть шторы", () => SetCurtains(RoomState.CurtainPosition.Open)));
+        }
+
+        string SetCurtains(RoomState.CurtainPosition position)
+        {
+            Room.Curtains = position;
             Sfx.CurtainRustle();
             MakeNoise(3f);
             Room.NotifyChanged();
+            if (Room.CurtainsHalf) return "Сквозь щель всё ещё видно улицу.";
             if (Room.CurtainsClosed) OnCurtainsClosed();
             return Room.CurtainsClosed ? "Шторы задёрнуты. С улицы комнату не видно." : "Шторы раздвинуты.";
         }
@@ -227,14 +243,12 @@ namespace StillAwake
             return Room.LightOn ? "Свет включён." : "Свет выключен. Комнату заливает лунный свет.";
         }
 
-        string ReadLaptop()
+        string ReadDesktop()
         {
-            const string news = "Новости: «В районе продолжаются поиски пропавшей студентки. " +
-                                "Полиция просит жителей запирать двери на ночь».";
-            if (Room.LightOn) return news;
-
-            Stalker.AddAttention(5f);
-            return news + "\n\nЭкран ярко светится в темноте.";
+            if (!Room.LightOn) Stalker.AddAttention(5f);
+            ctx.Desktop.Open();
+            RefreshInputLocks();
+            return null;
         }
 
         string LookInMirror()
@@ -310,8 +324,8 @@ namespace StillAwake
                         : "Не хочу её здесь оставлять. Пусть будет у меня.";
 
                 case ItemCatalog.Powerbank:
-                    return target.Id == RoomContent.Laptop
-                        ? "Ноутбук и так заряжен. Пауэрбанк лучше оставить для телефона."
+                    return target.Id == RoomContent.Computer
+                        ? "Компьютер работает от сети. Пауэрбанк лучше оставить для телефона."
                         : "Пауэрбанк тут ни к чему.";
 
                 default:

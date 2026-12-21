@@ -243,6 +243,14 @@ namespace StillAwake
             return p;
         }
 
+        public static void Unload()
+        {
+            if (instance == null) return;
+            instance.Stop();
+            instance.failed = instance.starting || instance.busy;
+            instance.history.Clear();
+        }
+
         void Stop()
         {
             try

@@ -2,21 +2,28 @@ using UnityEngine;
 
 namespace StillAwake
 {
-    /// <summary>
-    /// Область взаимодействия в кадре — всегда прямоугольник (в заглушках бывает круг): попадание считается
-    /// геометрически. В нарисованной комнате прямоугольник задан по рисунку объекта (AuthoredRoom.Areas),
-    /// а подсветка — пересечение прямоугольника с самим рисунком (маска по спрайту), поэтому светится
-    /// ровно предмет. F1 показывает прямоугольники целиком.
-    /// </summary>
+    /// <summary>Проверка попадания и подсветка используют один и тот же контур предмета.</summary>
     public sealed class Hotspot : MonoBehaviour
     {
-        static readonly Color HoverColor = new Color(1f, 0.92f, 0.6f, 0.36f);
+        static readonly Color HoverColor = new Color(0.94f, 0.84f, 0.57f, 0.19f);
         static readonly Color TargetColor = new Color(0.55f, 0.85f, 1f, 0.35f);
         static readonly Color DebugColor = new Color(0.2f, 1f, 0.4f, 0.22f);
         static readonly Color DebugTurnColor = new Color(0.2f, 0.5f, 1f, 0.22f);
 
         public HotspotDef Def { get; private set; }
-        public Rect WorldRect { get; private set; }
+        Rect initialRect;
+        Vector2 localSize;
+        bool followsArt;
+        public Rect WorldRect
+        {
+            get
+            {
+                if (!followsArt) return initialRect;
+                Vector2 size = Vector2.Scale(localSize, transform.lossyScale);
+                size = new Vector2(Mathf.Abs(size.x), Mathf.Abs(size.y));
+                return new Rect((Vector2)transform.position - size * .5f, size);
+            }
+        }
         public Vector2 Center => WorldRect.center;
 
         /// <summary>Площадь для выбора «более точного» объекта: меньший из наложенных важнее.</summary>
@@ -29,6 +36,36 @@ namespace StillAwake
 
         SpriteRenderer overlay;
         SpriteMask mask;
+        HitMap hitMap;
+
+        public static Hotspot FromMap(HotspotDef def, HitMap map, Transform parent, int order = 0)
+        {
+            var copy = HotspotDef.Box(def.Id, def.Title, map.Area.X, map.Area.Y, map.Area.W, map.Area.H,
+                def.Priority, def.Description);
+            var hotspot = Create(copy, parent);
+            hotspot.hitMap = map;
+            hotspot.DrawOrder = order;
+            if (order > 0) hotspot.overlay.sortingOrder = order + 1;
+            return hotspot;
+        }
+        // The map is in the full canvas of the imported sprite. Parenting keeps
+        // the highlight and inverse hit test aligned even during Play Mode edits.
+        public static Hotspot FromLayer(HotspotDef def, HitMap map, SpriteRenderer art)
+        {
+            var hotspot = FromMap(def, map, art.transform, art.sortingOrder);
+            var sprite = art.sprite;
+            Vector2 canvas = sprite.rect.size;
+            Vector2 units = canvas / FrameSpace.WorldSize / sprite.pixelsPerUnit;
+            Vector2 center = hotspot.initialRect.center + FrameSpace.WorldSize * .5f;
+            hotspot.transform.localPosition = center * units - sprite.pivot / sprite.pixelsPerUnit;
+            hotspot.localSize = hotspot.initialRect.size * units;
+            hotspot.followsArt = true;
+            hotspot.overlay.sortingLayerID = art.sortingLayerID;
+            hotspot.overlay.sortingOrder = art.sortingOrder + 1;
+            hotspot.Def.Area = ToFrame(hotspot.WorldRect);
+            return hotspot;
+        }
+
         bool hovered, targeted, debugVisible;
 
         public static Hotspot Create(HotspotDef def, Transform parent)
@@ -101,7 +138,7 @@ namespace StillAwake
             go.transform.localPosition = worldRect.center;
             var hotspot = go.AddComponent<Hotspot>();
             hotspot.Def = def;
-            hotspot.WorldRect = worldRect;
+            hotspot.initialRect = worldRect;
             return hotspot;
         }
 
@@ -112,8 +149,13 @@ namespace StillAwake
 
         public bool Contains(Vector2 point)
         {
+            if (followsArt)
+            {
+                Vector2 local = transform.InverseTransformPoint(point);
+                return hitMap.Contains(local / localSize + Vector2.one * .5f);
+            }
             if (Def.Shape == HotspotShape.Circle) return (point - Center).sqrMagnitude <= Radius * Radius;
-            return WorldRect.Contains(point);
+            return WorldRect.Contains(point) && (hitMap == null || hitMap.Contains((point - WorldRect.min) / WorldRect.size));
         }
 
         public void SetHovered(bool value)
@@ -139,7 +181,13 @@ namespace StillAwake
 
         void Refresh()
         {
-            overlay.enabled = hovered || targeted || debugVisible;
+            overlay.enabled = debugVisible || (!Def.GoTo.HasValue && (hovered || targeted));
+            if (hitMap != null && overlay.enabled)
+            {
+                overlay.sprite = hitMap.Highlight();
+                Vector2 size = (followsArt ? localSize : WorldRect.size) / (Vector2)overlay.sprite.bounds.size;
+                overlay.transform.localScale = new Vector3(size.x, size.y, 1f);
+            }
             // Наведение — светится сам предмет; одна отладка F1 — весь прямоугольник клика.
             bool masked = mask != null && overlay.enabled && (hovered || targeted);
             if (mask != null) mask.enabled = masked;

@@ -149,14 +149,24 @@ namespace StillAwake
         const string AiKey = "sa.ai";
         const int DefaultTimeoutSeconds = 10;
 
-        /// <summary>Сообщения пишет нейросеть (настройка игрока). Выключено — заготовленные реплики, без запросов к модели.</summary>
-        public static bool AiEnabled
+        public enum ReplyMode { Fixed, Local, Remote }
+        const string ModeKey = "sa.replyMode";
+        public static bool AiEnabled => Mode != ReplyMode.Fixed;
+        public static ReplyMode Mode
         {
-            get => PlayerPrefs.GetInt(AiKey, 1) == 1;
+            get => (ReplyMode)PlayerPrefs.GetInt(ModeKey, PlayerPrefs.GetInt(AiKey, 1) == 1
+                ? (int)ReplyMode.Remote : (int)ReplyMode.Fixed);
             set
             {
-                PlayerPrefs.SetInt(AiKey, value ? 1 : 0);
+                if (Mode == value) return;
+                PlayerPrefs.SetInt(ModeKey, (int)value);
                 PlayerPrefs.Save();
+                if (value != ReplyMode.Local) LocalLlm.Unload();
+                if (instance == null) return;
+                instance.replyVersion++;
+                if (!instance.nightActive) return;
+                if (value == ReplyMode.Local) instance.StartLocal();
+                if (value == ReplyMode.Remote && !instance.sessionOpen) instance.OpenServerSession(instance.scenario);
             }
         }
 
@@ -224,13 +234,14 @@ namespace StillAwake
 
         public string SessionId { get; private set; }
 
-        /// <summary>Ночь идёт с сервером: ответы пишет модель. Иначе — скриптовые реплики.</summary>
-        public bool Online => sessionOpen || localMode;
+        // Сессия для журнала ночей не определяет, кто отвечает в чате.
+        public bool Online => nightActive && (Mode == ReplyMode.Local ? localAvailable :
+            Mode == ReplyMode.Remote && sessionOpen);
 
         readonly List<string> pending = new List<string>();
-        bool sessionOpen;
-        /// <summary>Сервера нет, но есть локальная модель (LocalLlm): сообщения пишет она.</summary>
-        bool localMode;
+        bool sessionOpen, nightActive, localAvailable;
+        string scenario;
+        int replyVersion;
         int generation;
         int seq;
 
@@ -244,6 +255,7 @@ namespace StillAwake
         /// Вход проверен в этом запуске (экран входа пройден или выбрана игра без сервера) — меню больше не спрашивает.
         /// </summary>
         public static bool SessionChecked { get; set; }
+        public static bool Offline { get; set; }
 
         /// <summary>Войти, если ещё не вошли: логином и паролем из файла аккаунта. Файла нет — нужен экран входа.</summary>
         public void EnsureAccount(Action<bool, string> done) => StartCoroutine(EnsureAccountRoutine(done));
@@ -338,6 +350,7 @@ namespace StillAwake
             if (IsRegistered) StartCoroutine(Send("POST", "/v1/game/logout", "{}", true, (ok, body, error) => { }));
             Forget();
             AccountFile.Delete();
+            Offline = false;
             SessionChecked = false;
             EndSession();
         }
@@ -413,6 +426,16 @@ namespace StillAwake
         public void StartSession(string scenario = "night-1")
         {
             EndSession();
+            this.scenario = scenario;
+            nightActive = true;
+            if (Mode == ReplyMode.Local) StartLocal();
+            if (!IsRegistered && Mode != ReplyMode.Remote) return;
+            OpenServerSession(scenario);
+        }
+
+        void OpenServerSession(string scenario)
+        {
+            if (Offline) return;
             sessionOpen = true;
             StartCoroutine(StartSessionRoutine(generation, scenario));
         }
@@ -424,8 +447,7 @@ namespace StillAwake
             if (current != generation) yield break;   // ночь уже закончилась или началась новая
             if (!signedIn)
             {
-                EndSession();   // сервера нет — играем без него
-                StartLocal();
+                CloseServerSession();
                 yield break;
             }
             var request = new SessionRequest { game_version = Application.version, scenario = scenario };
@@ -435,8 +457,7 @@ namespace StillAwake
                 if (!ok)
                 {
                     Debug.LogWarning("Still Awake: сессия на сервере не создана — " + error);
-                    EndSession();
-                    StartLocal();
+                    CloseServerSession();
                     return;
                 }
                 SessionId = JsonUtility.FromJson<SessionResponse>(body).session_id;
@@ -445,21 +466,25 @@ namespace StillAwake
             });
         }
 
-        /// <summary>Без сервера: если рядом лежат llama-server и модель (LocalLlm) и ИИ включён — пишет локальная модель.</summary>
         void StartLocal()
         {
-            if (!AiEnabled || !LocalLlm.Available) return;
-            localMode = true;
-            LocalLlm.Instance.Warmup();
+            localAvailable = LocalLlm.Available;
+            if (localAvailable) LocalLlm.Instance.Load();
         }
 
         /// <summary>Ночь закончилась: дальнейшие события и ответы этой ночи не нужны.</summary>
         public void EndSession()
         {
+            nightActive = localAvailable = false;
+            replyVersion++;
+            LocalLlm.ResetHistory();
+            CloseServerSession();
+        }
+
+        void CloseServerSession()
+        {
             generation++;
             sessionOpen = false;
-            localMode = false;
-            LocalLlm.ResetHistory();
             SessionId = null;
             pending.Clear();
             seq = 0;
@@ -489,14 +514,14 @@ namespace StillAwake
         /// </summary>
         public void Chat(string message, string eventId, NightState state, float timeout, Action<string> done)
         {
-            if (localMode)
-            {
-                StartCoroutine(LocalChatRoutine(message, eventId, state, timeout, done));
-                return;
-            }
-            if (!sessionOpen)
+            if (!Online)
             {
                 done(null);
+                return;
+            }
+            if (Mode == ReplyMode.Local)
+            {
+                StartCoroutine(LocalChatRoutine(message, eventId, state, timeout, done));
                 return;
             }
             StartCoroutine(ChatRoutine(message, eventId, state, timeout, done));
@@ -504,19 +529,19 @@ namespace StillAwake
 
         IEnumerator LocalChatRoutine(string message, string eventId, NightState state, float timeout, Action<string> done)
         {
-            int current = generation;
+            int current = replyVersion;
             string reply = null;
             yield return LocalLlm.Instance.Ask(message, eventId, state, timeout, r => reply = r);
-            done(current == generation ? reply : null);
+            done(current == replyVersion ? reply : null);
         }
 
         IEnumerator ChatRoutine(string message, string eventId, NightState state, float timeout, Action<string> done)
         {
-            int current = generation;
+            int current = replyVersion;
             float deadline = Time.realtimeSinceStartup + timeout;
-            while (SessionId == null && sessionOpen && current == generation && Time.realtimeSinceStartup < deadline)
+            while (SessionId == null && sessionOpen && current == replyVersion && Time.realtimeSinceStartup < deadline)
                 yield return null;
-            if (SessionId == null || current != generation)
+            if (SessionId == null || current != replyVersion)
             {
                 done(null);
                 yield break;
@@ -530,7 +555,7 @@ namespace StillAwake
                 if (ok) reply = JsonUtility.FromJson<ChatResponse>(body).reply;
                 else Debug.LogWarning("Still Awake: модель не ответила — " + error);
             }, seconds);
-            done(current == generation && !string.IsNullOrWhiteSpace(reply) ? reply : null);
+            done(current == replyVersion && !string.IsNullOrWhiteSpace(reply) ? reply : null);
         }
 
         IEnumerator Send(string method, string path, string json, bool auth, Action<bool, string, string> done,
@@ -617,6 +642,7 @@ namespace StillAwake
         static void ResetStatics()
         {
             instance = null;
+            Offline = false;
             SessionChecked = false;
         }
     }

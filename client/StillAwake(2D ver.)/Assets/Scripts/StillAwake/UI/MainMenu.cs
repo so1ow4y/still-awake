@@ -354,7 +354,7 @@ namespace StillAwake
         void RefreshStatus()
         {
             footer.text = "v" + Application.version + " · сервер " + BackendClient.ServerUrl;
-            PlayerInfo player = BackendClient.Player;
+            PlayerInfo player = BackendClient.Offline ? null : BackendClient.Player;
             accountLine.text = player != null && !string.IsNullOrEmpty(player.username)
                 ? "Аккаунт: <b>" + player.username + "</b> · сменить — «Настройки → Аккаунт»"
                 : "Без сервера: ночи не сохраняются. Войти — «Настройки → Аккаунт».";
@@ -363,15 +363,23 @@ namespace StillAwake
                 aiLine.text = "ИИ выключен: сообщения — заготовленные реплики. Включить — «Настройки → ИИ и сервер».";
                 return;
             }
-            aiLine.text = "ИИ включён · проверяю модель…";
+            if (BackendClient.Mode == BackendClient.ReplyMode.Local)
+            {
+                aiLine.text = LocalLlm.Available ? "Локальная модель · загрузится при начале ночи."
+                    : "Файлы локальной модели не найдены. Используются готовые реплики.";
+                return;
+            }
+            if (BackendClient.Offline)
+            {
+                aiLine.text = "Игра без сервера · вместо удалённой модели используются готовые реплики.";
+                return;
+            }
+            aiLine.text = "Удалённая модель · проверяю соединение…";
             BackendClient.Instance.CheckModel((ok, message) =>
             {
-                if (this == null) return;
-                aiLine.text = ok
-                    ? "ИИ включён · " + message
-                    : LocalLlm.Available
-                        ? "Сервер недоступен — сообщения будет писать локальная модель (грузится при старте ночи, первое сообщение может прийти позже)."
-                        : "ИИ включён, но сервер или модель недоступны (" + message + ") — пока будут заготовленные реплики.";
+                if (this == null || BackendClient.Mode != BackendClient.ReplyMode.Remote) return;
+                aiLine.text = ok ? "ИИ включён · " + message
+                    : "ИИ включён, но сервер или модель недоступны (" + message + ") — пока будут заготовленные реплики.";
             });
         }
     }

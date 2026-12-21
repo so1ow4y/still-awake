@@ -12,7 +12,6 @@ namespace StillAwake
     public sealed class RoomView : MonoBehaviour
     {
         static readonly Color MissingArtColor = new Color(0.8f, 0.8f, 0.8f);
-        static readonly Color CurtainsColor = new Color(0.2f, 0.5f, 0.54f, 0.97f);
         static readonly Color MoonlightColor = new Color(0.62f, 0.72f, 1f);
 
         public ViewId Current { get; private set; }
@@ -24,12 +23,24 @@ namespace StillAwake
 
         readonly List<Hotspot> hotspots = new List<Hotspot>();
         SpriteRenderer frame;
-        SpriteRenderer curtains;
         Transform hotspotRoot;
         Light2D globalLight;
         RoomState room;
         AuthoredRoom authored;
         float flicker = 1f;
+        RoomState.CurtainPosition shownCurtains;
+
+        string FrameKey
+        {
+            get
+            {
+                if (Current == ViewId.Door) return "door";
+                if (Current == ViewId.Wardrobe) return "wardrobe";
+                if (!IsAuthored && Current != ViewId.Window) return null;
+                return (IsAuthored ? "overview" : "window") +
+                    (room.CurtainsHalf ? "_half" : room.CurtainsClosed ? "_closed" : "");
+            }
+        }
         public bool IsAuthored => authored != null && Current == ViewId.Lounge;
         public StalkerSpot[] GetStalkerSpots(StalkerNode node) => IsAuthored ? authored.StalkerSpots(node) : RoomContent.StalkerSpots(node, Current);
 
@@ -41,14 +52,6 @@ namespace StillAwake
 
             frame = CreateRenderer("Frame", 0);
 
-            // Задёрнутые шторы — пока просто плашка поверх окна (над сталкером).
-            curtains = CreateRenderer("Curtains (closed)", 15);
-            curtains.sprite = ArtLibrary.White;
-            curtains.color = CurtainsColor;
-            Rect curtainsRect = authored != null ? authored.WindowRect : FrameSpace.ToWorld(RoomContent.CurtainsClosedArea);
-            curtains.transform.localPosition = curtainsRect.center;
-            curtains.transform.localScale = new Vector3(curtainsRect.width, curtainsRect.height, 1f);
-
             hotspotRoot = new GameObject("Hotspots").transform;
             hotspotRoot.SetParent(transform, false);
 
@@ -59,6 +62,7 @@ namespace StillAwake
         {
             Current = id == ViewId.Lounge && authored == null ? ViewId.Window : id;
             authored?.SetVisible(IsAuthored);
+            shownCurtains = room.Curtains;
             RefreshFrame();
             RebuildHotspots();
             ViewChanged?.Invoke(Current);
@@ -79,14 +83,16 @@ namespace StillAwake
 
         public void RefreshFrame()
         {
-            Rect curtainsRect = IsAuthored ? authored.WindowRect : FrameSpace.ToWorld(RoomContent.CurtainsClosedArea);
-            curtains.transform.localPosition = curtainsRect.center;
-            curtains.transform.localScale = new Vector3(curtainsRect.width, curtainsRect.height, 1f);
+            if (shownCurtains != room.Curtains)
+            {
+                shownCurtains = room.Curtains;
+                if (IsAuthored || Current == ViewId.Window) RebuildHotspots();
+            }
             frame.enabled = !IsAuthored;
             if (IsAuthored)
             {
                 frame.enabled = false;
-                curtains.enabled = room.CurtainsClosed;
+                authored.SetCurtains(room);
                 authored.SetLight(room.LightOn, room.FlashlightOn, flicker);
                 SetLight(1f, Color.white);
                 return;
@@ -95,7 +101,9 @@ namespace StillAwake
 
             Sprite sprite = null;
             bool darkArt = false;
-            if (!room.LightOn && !string.IsNullOrEmpty(def.DarkSprite))
+            if (Current == ViewId.Window && (room.CurtainsHalf || room.CurtainsClosed))
+                sprite = ArtLibrary.Load(room.CurtainsHalf ? "Rooms/window_half" : "Rooms/window_closed");
+            else if (!room.LightOn && !string.IsNullOrEmpty(def.DarkSprite))
             {
                 sprite = ArtLibrary.Load(def.DarkSprite);
                 darkArt = sprite != null;
@@ -109,8 +117,6 @@ namespace StillAwake
             frame.sprite = sprite;
             Vector2 size = sprite.bounds.size;
             frame.transform.localScale = new Vector3(FrameSpace.WorldSize.x / size.x, FrameSpace.WorldSize.y / size.y, 1f);
-
-            curtains.enabled = Current == ViewId.Window && room.CurtainsClosed;
 
             if (room.LightOn) SetLight(flicker, Color.white);
             else if (darkArt) SetLight(room.FlashlightOn ? 1.2f : 1f, Color.white);
@@ -126,19 +132,26 @@ namespace StillAwake
 
         void RebuildHotspots()
         {
-            foreach (Hotspot hotspot in hotspots) Destroy(hotspot.gameObject);
+            foreach (Hotspot hotspot in hotspots)
+            {
+                hotspot.gameObject.SetActive(false);
+                Destroy(hotspot.gameObject);
+            }
             hotspots.Clear();
 
             if (IsAuthored)
             {
-                authored.BuildHotspots(hotspots, hotspotRoot);
+                authored.BuildHotspots(hotspots, hotspotRoot, FrameKey);
                 foreach (var hotspot in hotspots) hotspot.SetDebugVisible(DebugHotspots);
                 return;
             }
 
             foreach (HotspotDef def in CurrentDef.Hotspots)
             {
-                Hotspot hotspot = Hotspot.Create(def, hotspotRoot);
+                var map = FrameKey == null ? null : HitMap.Find(FrameKey, def.Id);
+                if (Current == ViewId.Window && room.CurtainsClosed &&
+                    (def.Id == RoomContent.WindowGlass || def.Id == RoomContent.CurtainRight)) continue;
+                Hotspot hotspot = map != null ? Hotspot.FromMap(def, map, hotspotRoot) : Hotspot.Create(def, hotspotRoot);
                 hotspot.SetDebugVisible(DebugHotspots);
                 hotspots.Add(hotspot);
             }

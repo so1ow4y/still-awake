@@ -2,10 +2,7 @@ using UnityEngine;
 
 namespace StillAwake
 {
-    /// <summary>
-    /// Сталкер на кадре. Пока это красный квадрат (или Art/Resources/Stalker/stalker.png, если он есть),
-    /// который перескакивает между кадрами вслед за Stalker.Node и ходит между двумя точками внутри кадра.
-    /// </summary>
+    /// <summary>Силуэт в комнате и за окном. Нижний край портрета скрывается за подоконником.</summary>
     public sealed class StalkerView : MonoBehaviour
     {
         const float WanderSeconds = 3.5f;
@@ -53,7 +50,7 @@ namespace StillAwake
             scale = Mathf.MoveTowards(scale, targetScale, Time.deltaTime * 0.05f);
             StalkerSpot[] spots = view.GetStalkerSpots(stalker.Node);
             bool outside = stalker.Node == StalkerNode.Street || stalker.Node == StalkerNode.Window;
-            bool behindCurtains = outside && room.CurtainsClosed && view.Current == ViewId.Window;
+            bool behindCurtains = outside && room.CurtainsClosed;
 
             spriteRenderer.enabled = spots != null && spots.Length > 0 && !behindCurtains;
             if (!spriteRenderer.enabled) return;
@@ -65,6 +62,18 @@ namespace StillAwake
             Rect a = FrameSpace.ToWorld(from.Area);
             Rect b = FrameSpace.ToWorld(to.Area);
             Vector2 size = Vector2.Lerp(a.size, b.size, t) * scale;
+            if (outside && (view.IsAuthored || view.Current == ViewId.Window))
+            {
+                bool far = stalker.Node == StalkerNode.Street;
+                bool half = room.CurtainsHalf;
+                float gap = view.IsAuthored ? (half ? 98f : 238f) : (half ? 174f : 548f);
+                float width = Mathf.Min(gap, (far ? .46f : 1f) * scale * gap * .86f);
+                float travel = Mathf.Min((gap - width) * .45f, gap * .12f);
+                float x = view.IsAuthored ? 1430f : half ? 1500f : 1380f;
+                float sill = view.IsAuthored ? 881f : half ? 1205f : 1025f;
+                size = Vector2.one * (width / FrameSpace.PixelsPerUnit);
+                a.center = b.center = FrameSpace.ToWorld(x + (2f * t - 1f) * travel, sill - width * .5f);
+            }
             Vector2 spriteSize = spriteRenderer.sprite.bounds.size;
 
             transform.localPosition = Vector2.Lerp(a.center, b.center, t);

@@ -33,6 +33,7 @@ namespace StillAwake
         public Stalker Stalker;
         public StalkerView StalkerView;
         public Hud Hud;
+        public DesktopView Desktop;
         public PhoneView PhoneView;
         public InventoryView InventoryView;
         public ActionMenu Menu;
@@ -119,6 +120,7 @@ namespace StillAwake
                 Track("rescue_refused", ("clock", ClockText));
                 ctx.Subtitles.Show("Он… повесил трубку. Они не приедут. Надо перезвонить и говорить чётко.");
             };
+            ctx.Desktop.Closed += RefreshInputLocks;
             ctx.Hud.PeepholeCloseClicked += ClosePeephole;
             ctx.PhoneView.OpenChanged += _ => RefreshInputLocks();
 
@@ -170,6 +172,8 @@ namespace StillAwake
 
         void Update()
         {
+            // Ночь ещё не началась: на экране вступление главы, Init вызовется после него.
+            if (ctx == null) return;
             HandleHotkeys();
             // Курсор над телефоном или хотбаром, открыто меню объекта, тащат предмет, смотрят в глазок — взгляд стоит на месте.
             ctx.Camera.Hold = ctx.PhoneView.PointerOver || ctx.InventoryView.PointerOver || ctx.Menu.IsOpen ||
@@ -266,6 +270,12 @@ namespace StillAwake
                 return;
             }
 
+            if (ctx.Desktop.IsOpen)
+            {
+                if (GameInput.KeyPressed(Key.Escape) || GameInput.RightClickPressed) ctx.Desktop.Close();
+                return;
+            }
+
             if (GameInput.KeyPressed(Key.Escape))
             {
                 // Esc — всегда пауза, из любого приложения телефона; телефон остаётся как был.
@@ -319,7 +329,7 @@ namespace StillAwake
         void RefreshInputLocks()
         {
             bool hidden = Room.Hidden != HideSpot.None;
-            bool blocked = over || Paused || transitioning;
+            bool blocked = over || Paused || transitioning || ctx.Desktop.IsOpen;
             bool peephole = ctx.Hud.PeepholeOpen;
             ctx.Picker.InputEnabled = !blocked && !hidden && !peephole;
             ctx.Camera.LookEnabled = !blocked && !hidden;
@@ -689,6 +699,7 @@ namespace StillAwake
             if (Stalker.Active) Stalker.Leave();
             ctx.Menu.Close();
             ctx.Hud.ShowPeephole(false);
+            ctx.Desktop.Close();
             ctx.Subtitles.Clear();
             ctx.PhoneView.Close();
             ctx.PhoneView.SetTyping(false);
@@ -714,7 +725,7 @@ namespace StillAwake
             ", помнит укрытие: " + Stalker.RememberedSpot + "\n" +
             "Фаза: " + Phase + ", визитов: " + Stalker.Visits + ", " + Elapsed.ToString("0") + "/" + Settings.NightSeconds.ToString("0") + " c" +
             ", " + ClockText + (ModelOnline ? ", модель" : ", скрипт") + "\n" +
-            "Свет: " + (Room.LightOn ? "вкл" : "выкл") + ", шторы: " + (Room.CurtainsClosed ? "задёрнуты" : "открыты") +
+            "Свет: " + (Room.LightOn ? "вкл" : "выкл") + ", шторы: " + (Room.CurtainsClosed ? "задёрнуты" : Room.CurtainsHalf ? "прикрыты" : "открыты") +
             ", дверь: " + (Room.DoorLocked ? "заперта" : "открыта") + ", укрытие: " + Room.Hidden + "\n" +
             "Помощь: " + (rescueCalled ? "вызвана" : "нет") + (Stalker.FinalAssault ? ", ФИНАЛЬНЫЙ ВИЗИТ" : "");
     }

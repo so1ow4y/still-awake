@@ -11,8 +11,8 @@ namespace StillAwake
         public const int Hours = 6;
 
         [Header("Время")]
-        [Tooltip("Сколько реальных секунд длится игровой час. Во FNAF — около 90: ночь ≈ 9 минут.")]
-        public float secondsPerHour = 90f;
+        [Tooltip("Сколько реальных секунд длится игровой час. При 120 секундах ночь длится 12 минут.")]
+        public float secondsPerHour = 120f;
 
         [Tooltip("Через сколько секунд после начала приходит первое сообщение.")]
         public float firstMessageAt = 30f;

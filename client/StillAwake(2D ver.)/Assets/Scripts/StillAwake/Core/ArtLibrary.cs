@@ -11,6 +11,8 @@ namespace StillAwake
         public const string Stalker = "Stalker/stalker";
         /// <summary>Комната за главным меню (общий вид, во всю ширину). Меню само её затемняет и двигает камеру.</summary>
         public const string MenuBackground = "UI/menu_background";
+        /// <summary>Тёмный кадр окна — фон вступления перед ночью.</summary>
+        public const string WindowDark = "Rooms/window_dark";
 
         /// <summary>
         /// Сцены концовок 1920×1080 (EndScreen): удар осколком, тюрьма («Цена тишины» — обе подряд,
@@ -63,6 +65,23 @@ namespace StillAwake
 
             Cache[path] = sprite;
             return sprite;
+        }
+
+        public static Sprite WindowLayer(string path, Sprite original)
+        {
+            string key = path + "/windowLayer";
+            if (Cache.TryGetValue(key, out var layer)) return layer;
+            var source = Load(path);
+            if (source == null) return null;
+            Vector2 scale = source.rect.size / original.rect.size;
+            var rect = Rect.MinMaxRect(1320 * scale.x, (2480 - 1290) * scale.y,
+                2040 * scale.x, (2480 - 745) * scale.y);
+            Vector2 pivot = (original.pivot * scale - rect.min) / rect.size;
+            layer = Sprite.Create(source.texture, rect, pivot, original.pixelsPerUnit * scale.x,
+                0, SpriteMeshType.FullRect);
+            layer.name = source.name;
+            Cache[key] = layer;
+            return layer;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]

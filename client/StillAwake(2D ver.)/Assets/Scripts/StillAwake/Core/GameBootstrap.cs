@@ -62,6 +62,7 @@ namespace StillAwake
             InventoryView inventoryView = InventoryView.Create(canvas, inventory);
             PhoneView phoneView = PhoneView.Create(canvas, phone);
             ActionMenu actionMenu = ActionMenu.Create(canvas);
+            DesktopView desktop = DesktopView.Create(canvas);
             EndScreen endScreen = EndScreen.Create(canvas, hasMenu);
             PauseMenu pause = PauseMenu.Create(canvas, hasMenu);
             hud.CreateOverlay(canvas);
@@ -83,7 +84,7 @@ namespace StillAwake
             stalkerView.Init(stalker, roomView, room);
             Child<Atmosphere>("Atmosphere", root).Init(worldCamera, stalker, room);
 
-            night.Init(new GameContext
+            var context = new GameContext
             {
                 Settings = nightSettings,
                 Night = nightDef,
@@ -96,6 +97,7 @@ namespace StillAwake
                 Stalker = stalker,
                 StalkerView = stalkerView,
                 Hud = hud,
+                Desktop = desktop,
                 PhoneView = phoneView,
                 InventoryView = inventoryView,
                 Menu = actionMenu,
@@ -106,9 +108,28 @@ namespace StillAwake
                 Restart = Restart,
                 ToMenu = hasMenu ? GameFlow.OpenMenu : (Action)null,
                 NextNight = NextNight,
-            });
+            };
 
-            roomView.Show(startView);
+            // Вступление главы — поверх всего интерфейса. Ночь стартует, когда оно закончится или его
+            // пропустят; до этого клики по комнате и взгляд камеры выключены (Init включит их обратно).
+            Chapter chapter = Chapters.Get(nightDef.Number);
+            if (chapter != null)
+            {
+                picker.InputEnabled = false;
+                roomCamera.LookEnabled = false;
+                NightIntro intro = NightIntro.Create(canvas);
+                intro.Finished += () =>
+                {
+                    night.Init(context);
+                    roomView.Show(startView);
+                };
+                intro.Play(chapter.Title, chapter.Lines);
+            }
+            else
+            {
+                night.Init(context);
+                roomView.Show(startView);
+            }
         }
 
         /// <summary>Следующая ночь: выбрать её и пересобрать сессию.</summary>

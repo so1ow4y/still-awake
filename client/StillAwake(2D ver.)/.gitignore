@@ -66,3 +66,6 @@ crashlytics-build.properties
 /[Aa]ssets/[Ss]treaming[Aa]ssets/LocalAI/*
 !/[Aa]ssets/[Ss]treaming[Aa]ssets/LocalAI/README.md
 !/[Aa]ssets/[Ss]treaming[Aa]ssets/LocalAI/README.md.meta
+
+# Кеш генератора карт попаданий
+/Tools/__pycache__/

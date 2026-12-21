@@ -6,8 +6,8 @@ namespace StillAwake
     // Adapts the editable room objects to the night simulation. No legacy controllers run here.
     /// <summary>
     /// Нарисованная комната из сцены. Кликабельны объекты, у которых в сцене есть коллайдер; сам коллайдер
-    /// только помечает объект. Область клика — прямоугольник из таблицы Areas, снятый с рисунка художника
-    /// (Art/Sources/Rooms/overview.kra), подсветка — пересечение прямоугольника с рисунком объекта.
+    /// только помечает объект. Для предметов с картой попадания используем контуры из Krita.
+    /// У остальных подсветка ограничена слоем объекта и прямоугольником Areas.
     /// </summary>
     public sealed class AuthoredRoom
     {
@@ -36,7 +36,7 @@ namespace StillAwake
             ["Зеркало"] = new Vector4(2509, 912, 2747, 1231),
             ["Холодильник"] = new Vector4(2141, 816, 2476, 1439),
             ["Кресло"] = new Vector4(1086, 1040, 1421, 1423),
-            ["Картина"] = new Vector4(974, 784, 1197, 1055),
+            ["Картина"] = new Vector4(894, 832, 1110, 1105),
             ["Ковер"] = new Vector4(1182, 1200, 2204, 1519),
         };
 
@@ -51,6 +51,9 @@ namespace StillAwake
         readonly Dictionary<string, RoomObject> objects = new Dictionary<string, RoomObject>();
         readonly Dictionary<SpriteRenderer, Color> colors = new Dictionary<SpriteRenderer, Color>();
         readonly Dictionary<SpriteRenderer, int> orders = new Dictionary<SpriteRenderer, int>();
+        Sprite originalWindow;
+        SpriteRenderer window;
+
         public Rect WindowRect { get; private set; }
 
         public AuthoredRoom(Transform roomRoot)
@@ -75,6 +78,11 @@ namespace StillAwake
                 objects[collider.name] = new RoomObject { Collider = collider, Art = art, Rect = rect };
             }
             WindowRect = BoundsOf("Окно");
+            if (objects.TryGetValue("Окно", out var item) && item.Art != null)
+            {
+                window = item.Art;
+                originalWindow = window.sprite;
+            }
         }
 
         /// <summary>
@@ -91,7 +99,7 @@ namespace StillAwake
             return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
         }
 
-        public void BuildHotspots(List<Hotspot> output, Transform parent)
+        public void BuildHotspots(List<Hotspot> output, Transform parent, string frame)
         {
             foreach (var pair in objects)
             {
@@ -102,7 +110,30 @@ namespace StillAwake
                         if (def.Id == id) template = def;
                 var defn = HotspotDef.Box(id, pair.Key, 0, 0, 1, 1,
                     pair.Key == "Кровать" ? 0 : 2,
-                    pair.Key == "Книга" ? "Книга на тумбе. Между страницами что-то лежит." : template != null ? template.Description : "Знакомый предмет в твоей комнате.");
+                    template != null ? template.Description : "Знакомый предмет в твоей комнате.");
+                int order = pair.Value.Art != null ? pair.Value.Art.sortingOrder : 0;
+                if (id == RoomContent.WindowGlass)
+                {
+                    foreach (var curtain in RoomContent.Get(ViewId.Window).Hotspots)
+                    {
+                        if (curtain.Id != RoomContent.CurtainLeft && curtain.Id != RoomContent.CurtainRight) continue;
+                        var cloth = HitMap.Find(frame, curtain.Id);
+                        if (cloth != null) output.Add(Hotspot.FromMap(curtain, cloth, parent, order));
+                    }
+                    if (frame == "overview_closed") continue;
+                }
+                var layer = pair.Key == "Люстра" ? null : HitMap.Find("art", id);
+                if (layer != null && pair.Value.Art != null && pair.Value.Art.sprite != null)
+                {
+                    output.Add(Hotspot.FromLayer(defn, layer, pair.Value.Art));
+                    continue;
+                }
+                var map = HitMap.Find(frame, id);
+                if (map != null)
+                {
+                    output.Add(Hotspot.FromMap(defn, map, parent, order));
+                    continue;
+                }
                 RoomObject item = pair.Value;
                 output.Add(item.Art != null && item.Art.sprite != null
                     ? Hotspot.CreateFromArt(defn, item.Rect, item.Art, parent)
@@ -120,12 +151,14 @@ namespace StillAwake
                 case "Шкаф": return RoomContent.Wardrobe;
                 case "Стол у окна": return RoomContent.WindowTable;
                 case "Компьютерный стол": return RoomContent.Desk;
-                case "Компьютер": return RoomContent.Laptop;
+                case "Компьютер": return RoomContent.Computer;
                 case "Тумба": return RoomContent.Nightstand;
-                case "Книга": return RoomContent.Box;
+                case "Книга": return RoomContent.Book;
+                case "Ваза": return RoomContent.Vase;
                 case "Торшер": case "Люстра": return RoomContent.LightSwitch;
                 case "Зеркало": return RoomContent.Mirror;
                 case "Холодильник": return RoomContent.Fridge;
+                case "Картина": return RoomContent.Picture;
                 case "Кресло": return RoomContent.Chair;
                 default: return "room_" + name;
             }
@@ -151,16 +184,29 @@ namespace StillAwake
             if (root != null) root.gameObject.SetActive(visible);
         }
 
+        // Окно импортируется отдельно от мебели, с тем же центром холста.
+        public void SetCurtains(RoomState state)
+        {
+            if (window == null || originalWindow == null) return;
+            Sprite art = state.CurtainsHalf ? ArtLibrary.WindowLayer("Rooms/overview_half", originalWindow)
+                : state.CurtainsClosed ? ArtLibrary.WindowLayer("Rooms/overview_closed", originalWindow) : originalWindow;
+            window.sprite = art ?? originalWindow;
+        }
+
         public void RestoreColors()
         {
             foreach (var pair in colors)
                 if (pair.Key != null) pair.Key.color = pair.Value;
+            if (window != null) window.sprite = originalWindow;
             foreach (var pair in orders)
                 if (pair.Key != null) pair.Key.sortingOrder = pair.Value;
         }
 
+        readonly Dictionary<StalkerNode, StalkerSpot[]> spots = new Dictionary<StalkerNode, StalkerSpot[]>();
+
         public StalkerSpot[] StalkerSpots(StalkerNode node)
         {
+            if (spots.TryGetValue(node, out var cached)) return cached;
             Rect r;
             float alpha = 1f;
             switch (node)
@@ -172,7 +218,7 @@ namespace StillAwake
                 default: return null;
             }
             float size = Mathf.Min(r.width, r.height) * (node == StalkerNode.Street ? 0.15f : 0.35f);
-            return new[] { Spot(r.center + Vector2.left * r.width * 0.15f, size, alpha),
+            return spots[node] = new[] { Spot(r.center + Vector2.left * r.width * 0.15f, size, alpha),
                 Spot(r.center + Vector2.right * r.width * 0.15f, size, alpha) };
         }
 

@@ -7,7 +7,10 @@ namespace StillAwake
     public sealed class RoomState
     {
         public bool LightOn = true;
-        public bool CurtainsClosed;
+        public enum CurtainPosition { Open, Half, Closed }
+        public CurtainPosition Curtains;
+        public bool CurtainsClosed => Curtains == CurtainPosition.Closed;
+        public bool CurtainsHalf => Curtains == CurtainPosition.Half;
         public bool DoorLocked;
         public bool TableMoved;
         public bool FlashlightOn;

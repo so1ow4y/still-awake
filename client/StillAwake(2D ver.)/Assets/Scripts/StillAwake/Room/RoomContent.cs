@@ -98,7 +98,7 @@ namespace StillAwake
         public const string Chair = "chair";
 
         public const string Desk = "desk";
-        public const string Laptop = "laptop";
+        public const string Computer = "laptop";
         public const string LightSwitch = "light_switch";
         public const string Door = "door";
         public const string Peephole = "peephole";
@@ -113,11 +113,10 @@ namespace StillAwake
         public const string Fridge = "fridge";
         public const string Mirror = "mirror";
         public const string Nightstand = "nightstand";
+        public const string Book = "book";
+        public const string Vase = "vase";
         public const string Wardrobe = "wardrobe";
         public const string WardrobeShelf = "wardrobe_shelf";
-
-        /// <summary>Что закрывают задёрнутые шторы в кадре окна.</summary>
-        public static readonly PxRect CurtainsClosedArea = new PxRect(690, 330, 1470, 1040);
 
         public static readonly ViewDef[] Views =
         {
@@ -137,6 +136,8 @@ namespace StillAwake
                     HotspotDef.Box(CurtainLeft, "Штора", 700, 370, 460, 960, 2, "Плотные бирюзовые шторы."),
                     HotspotDef.Box(CurtainRight, "Штора", 1630, 360, 520, 1000, 2, "Плотные бирюзовые шторы."),
                     HotspotDef.Box(WindowTable, "Столик у окна", 1120, 1150, 500, 430, 1, "Круглый столик. Передвинуть можно, но будет шумно."),
+                    HotspotDef.Box(Picture, "Картина", 0, 350, 340, 595, 2, "Картина с кричащим лицом."),
+                    HotspotDef.Box(LightSwitch, "Торшер", 0, 625, 176, 1310, 2, "Торшер с красным абажуром."),
                     HotspotDef.Box(Chair, "Кресло", 110, 905, 730, 835, 1, "Мягкое зелёное кресло."),
                     HotspotDef.Box(Fridge, "Холодильник", 2460, 410, 330, 1350, 1, "Холодильник. Тихо гудит."),
                     HotspotDef.Turn("turn_left", "← К двери", 0, 300, 200, 1400, ViewId.Door),
@@ -150,7 +151,7 @@ namespace StillAwake
                 Hotspots = new[]
                 {
                     HotspotDef.Box(Desk, "Компьютерный стол", 360, 1320, 590, 495, 1, "Провода, зарядки, учебники."),
-                    HotspotDef.Box(Laptop, "Компьютер", 640, 1160, 200, 245, 2, "Компьютер. Можно почитать новости."),
+                    HotspotDef.Box(Computer, "Компьютер", 640, 1160, 200, 245, 2, "Компьютер. Можно почитать новости."),
                     HotspotDef.Box(Door, "Дверь", 1095, 580, 655, 1055, 1, "Дверь в коридор. Замок запирается ключом изнутри."),
                     HotspotDef.Round(Peephole, "Глазок", 1430, 840, 75, 3, "Дверной глазок."),
                     HotspotDef.Box(LightSwitch, "Торшер", 1820, 840, 275, 960, 2, "Торшер с красным абажуром — им включается свет."),
@@ -180,11 +181,13 @@ namespace StillAwake
                 Left = ViewId.Window, Right = ViewId.UnderBed,
                 Hotspots = new[]
                 {
-                    HotspotDef.Box(Fridge, "Холодильник", 250, 650, 450, 1000, 1, "Маленький холодильник. Тихо гудит."),
-                    HotspotDef.Box(Mirror, "Зеркало", 900, 250, 550, 750, 1, "Большое зеркало над тумбами."),
-                    HotspotDef.Box(Nightstand, "Тумбы", 850, 1150, 650, 550, 1, "Косметика, фотографии, расчёска."),
-                    HotspotDef.Box(Wardrobe, "Шкаф", 1750, 200, 1000, 1550, 1, "Большой шкаф. Внутри можно спрятаться."),
-                    HotspotDef.Box(WardrobeShelf, "Верхняя полка", 1850, 300, 800, 220, 2, "Свитера и коробки."),
+                    HotspotDef.Box(Fridge, "Холодильник", 65, 565, 575, 1180, 1, "Маленький холодильник. Тихо гудит."),
+                    HotspotDef.Box(Mirror, "Зеркало", 805, 610, 760, 445, 1, "Большое зеркало над тумбой."),
+                    HotspotDef.Box(Nightstand, "Тумба", 730, 1100, 930, 620, 1, "Невысокая тумба под зеркалом."),
+                    HotspotDef.Box(Book, "Книга", 1253, 1196, 141, 144, 3, "Между страницами что-то лежит."),
+                    HotspotDef.Box(Vase, "Ваза", 1399, 1083, 234, 246, 3, "На столешнице рассыпались лепестки."),
+                    HotspotDef.Box(Wardrobe, "Шкаф", 1820, 455, 1040, 1250, 1, "Большой шкаф. Внутри можно спрятаться."),
+                    HotspotDef.Box(WardrobeShelf, "Верхняя полка", 1890, 480, 900, 215, 2, "Свитера и коробки."),
                     HotspotDef.Turn("turn_left", "← К окну", 0, 300, 200, 1400, ViewId.Window),
                     HotspotDef.Turn("turn_right", "К кровати →", 2800, 300, 200, 1400, ViewId.UnderBed),
                 },

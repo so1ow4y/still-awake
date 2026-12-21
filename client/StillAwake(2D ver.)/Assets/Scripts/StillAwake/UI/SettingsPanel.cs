@@ -19,7 +19,6 @@ namespace StillAwake
         {
             Controls,
             Ai,
-            Local,
             Account,
         }
 
@@ -44,7 +43,8 @@ namespace StillAwake
         InputField newPassword, repeatPassword;
         bool accountBusy;
         InputField serverInput, testInput;
-        UnityEngine.UI.Toggle aiToggle;
+        RectTransform remoteOptions, localOptions, fixedOptions;
+        readonly Dictionary<BackendClient.ReplyMode, Button> modes = new Dictionary<BackendClient.ReplyMode, Button>();
         /// <summary>Строки статуса, по которым идёт проверка: вкладки сервера и локальной модели не мешают друг другу.</summary>
         readonly HashSet<Text> checking = new HashSet<Text>();
         Text localFiles, localStatus;
@@ -66,7 +66,6 @@ namespace StillAwake
             RectTransform tabs = Ui.Size(Ui.Row("Tabs", column, 10f), 58f);
             panel.AddTab(tabs, Tab.Controls, "Управление");
             panel.AddTab(tabs, Tab.Ai, "ИИ и сервер");
-            panel.AddTab(tabs, Tab.Local, "Локальная модель");
             panel.AddTab(tabs, Tab.Account, "Аккаунт");
 
             RectTransform body = Ui.Node("Body", column);
@@ -76,7 +75,6 @@ namespace StillAwake
 
             panel.pages[Tab.Controls] = panel.BuildControls(body);
             panel.pages[Tab.Ai] = panel.BuildAi(body);
-            panel.pages[Tab.Local] = panel.BuildLocal(body);
             panel.pages[Tab.Account] = panel.BuildAccount(body);
 
             RectTransform footer = Ui.Size(Ui.Row("Footer", column, 12f), 60f);
@@ -124,7 +122,7 @@ namespace StillAwake
         void Update()
         {
             // Модель грузится до пары минут — статус на вкладке обновляется сам.
-            if (pages[Tab.Local].gameObject.activeSelf && Time.unscaledTime >= nextLocalRefresh) RefreshLocal();
+            if (localOptions.gameObject.activeInHierarchy && Time.unscaledTime >= nextLocalRefresh) RefreshLocal();
             if (!capturing.HasValue || Time.frameCount == captureFrame) return;
             Key key = KeyBindings.PressedThisFrame();
             if (key == Key.None || key == Key.Escape) return;   // Esc — отмена, её обрабатывает Back()
@@ -155,7 +153,6 @@ namespace StillAwake
             }
             if (tab == Tab.Controls) RefreshKeys();
             if (tab == Tab.Ai) OpenAi();
-            if (tab == Tab.Local) RefreshLocal();
             if (tab == Tab.Account) OpenAccount_();
         }
 
@@ -218,14 +215,28 @@ namespace StillAwake
 
         RectTransform BuildAi(RectTransform body)
         {
-            RectTransform page = Ui.Stretch(Ui.Column("AI", body, 14f));
-            aiToggle = Ui.Size(Ui.Checkbox("Use AI", page, "Сообщения незнакомца пишет нейросеть", BackendClient.AiEnabled,
-                value => BackendClient.AiEnabled = value), 44f);
-            Ui.Size(Ui.Text("AI note", page,
-                "Выключено — заготовленные реплики и подсказки, запросов к модели нет. Модель работает на сервере игры " +
-                "(LM Studio или другой провайдер в его настройках); сервер недоступен — игра берёт локальную модель.",
-                20, Ui.Muted, TextAnchor.UpperLeft), 76f);
+            RectTransform root = Ui.Stretch(Ui.Node("AI", body));
+            var row = Ui.Stretch(Ui.Row("Modes", root, 12f));
+            row.anchorMin = new Vector2(0f, 1f);
+            row.offsetMin = new Vector2(0f, -56f);
+            void AddMode(BackendClient.ReplyMode mode, string title)
+            {
+                modes[mode] = Ui.Size(Ui.Button(mode.ToString(), row, title, () =>
+                {
+                    BackendClient.Mode = mode;
+                    RefreshMode();
+                }, 22), 56f, 310f);
+            }
+            AddMode(BackendClient.ReplyMode.Local, "Локальная LLM");
+            AddMode(BackendClient.ReplyMode.Remote, "Удалённая LLM");
+            AddMode(BackendClient.ReplyMode.Fixed, "Готовые ответы");
 
+            var bodyOptions = Ui.Stretch(Ui.Node("Options", root), top: 72f);
+            localOptions = BuildLocal(bodyOptions);
+            fixedOptions = Ui.Stretch(Ui.Text("Fixed", bodyOptions,
+                "Незнакомец отвечает готовыми репликами. Запросов к моделям нет. Этот режим подходит для слабых компьютеров.",
+                24, Ui.Paper, TextAnchor.UpperLeft).rectTransform);
+            RectTransform page = remoteOptions = Ui.Stretch(Ui.Column("Remote", bodyOptions, 14f));
             Ui.Size(Ui.Text("Server title", page, "Адрес сервера", 24, Color.white, TextAnchor.MiddleLeft, FontStyle.Bold), 34f);
             serverInput = Ui.Size(Ui.Input("Address", page, BackendClient.DefaultServer, 26), 58f);
             serverInput.characterLimit = 200;
@@ -243,12 +254,27 @@ namespace StillAwake
             Ui.Size(Ui.Button("Test", test, "Отправить", TestModel, 22), 56f, 220f);
 
             serverStatus = Ui.Size(Ui.Text("Status", page, "", 22, Ui.Muted, TextAnchor.UpperLeft), 110f);
-            return page;
+            return root;
+        }
+
+        void RefreshMode()
+        {
+            var mode = BackendClient.Mode;
+            foreach (var pair in modes)
+            {
+                var colors = pair.Value.colors;
+                colors.normalColor = colors.selectedColor = mode == pair.Key ? Ui.PrimaryButton : TabColor;
+                pair.Value.colors = colors;
+            }
+            remoteOptions.gameObject.SetActive(mode == BackendClient.ReplyMode.Remote);
+            localOptions.gameObject.SetActive(mode == BackendClient.ReplyMode.Local);
+            fixedOptions.gameObject.SetActive(mode == BackendClient.ReplyMode.Fixed);
+            if (localOptions.gameObject.activeSelf) RefreshLocal();
         }
 
         void OpenAi()
         {
-            aiToggle.SetIsOnWithoutNotify(BackendClient.AiEnabled);
+            RefreshMode();
             serverInput.text = BackendClient.ServerUrl;
             SetServerStatus("", Ui.Muted);
         }
@@ -302,7 +328,7 @@ namespace StillAwake
         {
             RectTransform page = Ui.Stretch(Ui.Column("Local", body, 14f));
             Ui.Size(Ui.Text("Local note", page,
-                "Запасная модель на этом компьютере. Когда сервер недоступен, игра сама запускает рядом llama-server " +
+                "Модель на этом компьютере. Игра запускает llama-server " +
                 "и пишет ему напрямую — без интернета и аккаунта. Здесь её можно загрузить заранее и проверить.",
                 20, Ui.Muted, TextAnchor.UpperLeft), 76f);
             localFiles = Ui.Size(Ui.Text("Files", page, "", 19, Color.white, TextAnchor.UpperLeft), 132f);
@@ -329,11 +355,11 @@ namespace StillAwake
             string state;
             switch (LocalLlm.State)
             {
-                case LocalLlm.Phase.Missing: state = "<color=#e07a7a>нет файлов — игра без сервера пишет заготовленные реплики</color>"; break;
+                case LocalLlm.Phase.Missing: state = "<color=#e07a7a>нет файлов — игра пишет заготовленные реплики</color>"; break;
                 case LocalLlm.Phase.Loading: state = "<color=#d8c27a>загружается… (до пары минут)</color>"; break;
                 case LocalLlm.Phase.Ready: state = "<color=#7ad08a>готова</color> — llama-server на 127.0.0.1:" + LocalLlm.Port; break;
                 case LocalLlm.Phase.Failed: state = "<color=#e07a7a>не запустилась</color> — подробности в логе игры, можно попробовать ещё раз"; break;
-                default: state = "не запущена — загрузится при первом сообщении без сервера или по кнопке"; break;
+                default: state = "не запущена — загрузится при начале ночи или по кнопке"; break;
             }
             localFiles.text =
                 "Сервер: " + (server != null ? Path.GetFileName(server) : "<color=#e07a7a>llama-server не найден</color>") + "\n" +
